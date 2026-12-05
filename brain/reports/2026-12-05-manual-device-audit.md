@@ -25,3 +25,11 @@ Wersja zainstalowana: `1.0.125401` (kod `125401`). Nawigację wykonano lokalnym 
 Przed przyszłą aktualizacją należy przy tych samych filtrach porównać liczbę sesji i widoczność neutralnego wpisu kontrolnego przed i po instalacji w miejscu. Do raportu wystarczą wyniki kontroli bez treści istniejących wpisów.
 
 Ręczna próba potwierdziła ogólne działanie TalkBacka. Nie stwierdzono podstaw do poprawki aplikacji. Szczegółowy odczyt i pozycja kursora po obrocie wymagają osobnego potwierdzenia.
+
+## Dalsze testy: emulator jako domyślne środowisko
+
+Decyzja właściciela z 5 grudnia 2026: testy automatyczne i powtarzalne próby interfejsu prowadzić na emulatorze Androida, docelowo w GitHub Actions. Nie używać prywatnego telefonu jako stanowiska automatyzacji. Nie kierować poleceń ADB do telefonu ani nie zmieniać na nim ustawień, nie instalować APK i nie prosić właściciela o kolejne ręczne próby w ramach tej rundy. ADB jest dopuszczalne do sterowania dedykowanym emulatorem, po jednoznacznym potwierdzeniu celu. Testy jednostkowe nadal mogą działać bez emulatora.
+
+Pierwsza próba emulatorowa: zachowanie historii po aktualizacji z podpisanego stabilnego APK 125301 do 125401. Użyć artefaktów GitHub Actions 12793793671 i 12796411217. Przed instalacją sprawdzić nazwę pakietu, zgodność certyfikatu, integralność APK i wzrost kodu wersji. Na emulatorze uruchomić starszy APK, założyć przykładową sesję, zanotować jej widoczność i liczbę sesji przy ustalonych filtrach. Następnie zainstalować nowszy APK w miejscu, bez odinstalowania lub czyszczenia danych; otworzyć Rejestr i sprawdzić te same dane przy tych samych filtrach. W raporcie podać wersje, środowisko, wynik i odsyłacz do logu CI. Nie używać prywatnych danych ani nie wykonywać rzeczywistych połączeń, SMS-ów lub transferu operatora.
+
+Potem uwzględnić na emulatorze regresje formularzy, obrotu z otwartą klawiaturą i dostępnych nazw elementów. Nie uznawać emulatora za dowód odsłuchu TalkBacka na telefonie, zachowania fizycznej karty SIM, sieci operatora ani VPN. Zachować rozróżnienie między PASS, FAIL i NIE SPRAWDZONO. Potwierdzony ręczny odczyt TalkBacka pozostaje w raporcie. Test aktualizacji na emulatorze jest zaplanowany, ale jeszcze niewykonany.
