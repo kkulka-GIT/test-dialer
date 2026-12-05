@@ -1,0 +1,156 @@
+name: Test Dialer emulator upgrade
+
+on:
+  push:
+    branches: [test/android-emulator-history]
+    paths: [.github/workflows/emulator-upgrade.yml]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: test-dialer-emulator-upgrade
+  cancel-in-progress: false
+
+jobs:
+  emulator-history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch older signed build
+        uses: actions/download-artifact@v4
+        with:
+          name: test-dialer-stable-apk
+          run-id: 40636764091
+          github-token: ${{ github.token }}
+          path: old-apk
+      - name: Fetch newer signed build
+        uses: actions/download-artifact@v4
+        with:
+          name: test-dialer-stable-apk
+          run-id: 40642416286
+          github-token: ${{ github.token }}
+          path: new-apk
+      - name: Verify the two builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;35.0.0" "platform-tools"
+          old=old-apk/Test-Dialer-125301.apk
+          new=new-apk/Test-Dialer-125401.apk
+          printf '%s  %s\n' cf0e01fb8dea5003c8d99eeff158c828459514ab214dc110a408a7d31ac2e292 "$old" 5055a0a7b6f955946964c09655f626236f9790415bcdd7c206d5b7cffce22ba7 "$new" | sha256sum -c
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          pin=64bc66da1e9b868019b014a8a13ffb36e8a5f8ad565bef684e3e8d1d839baa11
+          for pair in "$old:125301" "$new:125401"; do
+            f=${pair%:*}; code=${pair##*:}
+            "$tools/apksigner" verify --print-certs "$f" | grep -Fx "Signer #1 certificate SHA-256 digest: $pin"
+            "$tools/aapt" dump badging "$f" | grep -F "package: name='com.example.testdialer' versionCode='$code'"
+          done
+      - name: Start an isolated Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager emulator "$image"
+          avdmanager create avd --name test_dialer_ci --package "$image" --force <<< "no"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd test_dialer_ci -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 < /dev/null &
+          timeout 240 bash -c 'until adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d "\r" | grep -qx 1; do sleep 2; done'
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm dismiss-keyguard
+          adb -s emulator-5554 shell settings put system system_locales pl-PL
+      - name: Verify that upgrade preserves a named session
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re
+          import subprocess
+          import time
+          from xml.etree import ElementTree
+
+          SERIAL = 'emulator-5554'
+          PACKAGE = 'com.example.testdialer'
+          SESSION = 'CI-Upgrade-Session'
+          REMOTE = '/sdcard/test-dialer-hierarchy.xml'
+
+          def adb(*args, check=True):
+              return subprocess.run(['adb', '-s', SERIAL, *args], check=check,
+                                    capture_output=True, text=True, timeout=30)
+
+          def dump():
+              adb('shell', 'rm', '-f', REMOTE)
+              adb('shell', 'uiautomator', 'dump', REMOTE)
+              return ElementTree.fromstring(adb('exec-out', 'cat', REMOTE).stdout)
+
+          def wait_for(predicate, label):
+              deadline = time.monotonic() + 50
+              while time.monotonic() < deadline:
+                  try:
+                      for node in dump().iter('node'):
+                          if predicate(node.attrib):
+                              return node.attrib
+                  except (subprocess.SubprocessError, ElementTree.ParseError):
+                      pass
+                  time.sleep(1)
+              raise AssertionError(f'No matching emulator control: {label}')
+
+          def text_or_description(attrs, label):
+              return label in (attrs.get('text'), attrs.get('content-desc'))
+
+          def tap(attrs):
+              x1, y1, x2, y2 = map(int, re.findall(r'\d+', attrs['bounds']))
+              assert x2 > x1 and y2 > y1, attrs['bounds']
+              adb('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
+
+          def tap_label(label):
+              tap(wait_for(lambda a: a.get('package') == PACKAGE and text_or_description(a, label), label))
+
+          def launch():
+              adb('shell', 'am', 'start', '-W', '-n', PACKAGE + '/.MainActivity')
+              wait_for(lambda a: a.get('package') == PACKAGE and text_or_description(a, 'Operacje'), 'Operacje')
+
+          def record():
+              return wait_for(lambda a: a.get('package') == PACKAGE and SESSION in a.get('content-desc','')
+                              and 'Otwórz szczegóły' in a.get('content-desc',''), 'nazwana sesja w Rejestrze')
+
+          result = adb('install', 'old-apk/Test-Dialer-125301.apk')
+          assert 'Success' in result.stdout, result.stdout
+          launch()
+          tap_label('Operacje')
+          tap(wait_for(lambda a: a.get('package') == PACKAGE and a.get('class') == 'android.widget.EditText'
+                       and 'Nazwa sesji' in (a.get('text','') + a.get('content-desc','')), 'Nazwa sesji'))
+          adb('shell', 'input', 'text', SESSION)
+          adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+          tap_label('Rozpocznij pustą sesję')
+          wait_for(lambda a: a.get('package') == PACKAGE and text_or_description(a, 'Zakończ sesję'), 'utworzona sesja')
+          tap_label('Zakończ sesję')
+          tap_label('Rejestr')
+          before = record()['content-desc']
+          print('Pre-upgrade: found named session in Register', flush=True)
+          adb('shell', 'am', 'force-stop', PACKAGE)
+          result = adb('install', '-r', 'new-apk/Test-Dialer-125401.apk')
+          assert 'Success' in result.stdout, result.stdout
+          launch()
+          tap_label('Rejestr')
+          after = record()['content-desc']
+          assert before == after, f'Synthetic session attributes changed: {before!r} != {after!r}'
+          print('PASS: existing session is still present in Register after upgrade')
+          PY
+      - name: Save synthetic test diagnostics
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p diagnostics
+          cp "$RUNNER_TEMP/emulator.log" diagnostics/ 2>/dev/null || true
+          adb -s emulator-5554 exec-out screencap -p > diagnostics/last-screen.png || rm -f diagnostics/last-screen.png
+          adb -s emulator-5554 emu kill || true
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-upgrade-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
