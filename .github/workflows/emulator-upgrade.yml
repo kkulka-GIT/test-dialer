@@ -133,8 +133,26 @@ jobs:
               wait_for(lambda a: a.get('package') == PACKAGE and text_or_description(a, 'Operacje'), 'Operacje')
 
           def record():
-              return wait_for(lambda a: a.get('package') == PACKAGE and SESSION in a.get('content-desc','')
-                              and 'Otwórz szczegóły' in a.get('content-desc',''), 'nazwana sesja w Rejestrze')
+              # Register's search and help cards fill a small emulator viewport.
+              # UIAutomator does not expose off-screen rows until they scroll into view.
+              sizes = re.findall(r'(\d+)x(\d+)', adb('shell', 'wm', 'size').stdout)
+              assert sizes, 'Cannot determine emulator display size'
+              width, height = map(int, sizes[-1])
+              deadline = time.monotonic() + 50
+              while time.monotonic() < deadline:
+                  try:
+                      for node in dump().iter('node'):
+                          a = node.attrib
+                          desc = a.get('content-desc', '')
+                          if a.get('package') == PACKAGE and desc.startswith(f'sesja {SESSION}.') and 'Otwórz szczegóły' in desc:
+                              return a
+                  except (subprocess.SubprocessError, ElementTree.ParseError):
+                      time.sleep(1)
+                      continue
+                  adb('shell', 'input', 'swipe', str(width // 2), str(height * 79 // 100),
+                      str(width // 2), str(height * 34 // 100), '380')
+                  time.sleep(1)
+              raise AssertionError(f'Named session {SESSION!r} not visible in Register after scrolling')
 
           result = adb('install', 'old-apk/Test-Dialer-125301.apk')
           assert 'Success' in result.stdout, result.stdout
@@ -143,6 +161,8 @@ jobs:
           tap(wait_for(lambda a: a.get('package') == PACKAGE and a.get('class') == 'android.widget.EditText'
                        and 'Nazwa sesji' in (a.get('text','') + a.get('content-desc','')), 'Nazwa sesji'))
           adb('shell', 'input', 'text', SESSION)
+          wait_for(lambda a: a.get('package') == PACKAGE and a.get('class') == 'android.widget.EditText'
+                   and a.get('text') == SESSION, 'wpisana nazwa sesji')
           adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
           tap_label('Rozpocznij pustą sesję')
           wait_for(lambda a: a.get('package') == PACKAGE and text_or_description(a, 'Zakończ sesję'), 'utworzona sesja')
@@ -166,6 +186,9 @@ jobs:
           mkdir -p diagnostics
           cp "$RUNNER_TEMP/emulator.log" diagnostics/ 2>/dev/null || true
           adb -s emulator-5554 exec-out screencap -p > diagnostics/last-screen.png || rm -f diagnostics/last-screen.png
+          if adb -s emulator-5554 shell uiautomator dump /sdcard/ci-final.xml; then
+            adb -s emulator-5554 exec-out cat /sdcard/ci-final.xml > diagnostics/last-hierarchy.xml
+          fi
           adb -s emulator-5554 emu kill || true
       - name: Upload diagnostics
         if: always()
