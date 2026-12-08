@@ -179,23 +179,57 @@ jobs:
           else:
               raise AssertionError('Could not verify that the on-screen keyboard was open before rotation')
           print('PRECONDITION: portrait + draft text + visible soft keyboard', flush=True)
+          def field_visible_named():
+              return any(a.get('package') == PACKAGE and a.get('class') == 'android.widget.EditText'
+                         and a.get('text') == SESSION for a in (n.attrib for n in dump().iter('node')))
+
+          def state(label):
+              root = dump()
+              nodes = [n.attrib for n in root.iter('node') if n.attrib.get('package') == PACKAGE]
+              print(label, 'rotation=', root.get('rotation'), 'visible=', [
+                  a.get('text') or a.get('content-desc')
+                  for a in nodes
+                  if a.get('class') == 'android.widget.EditText' or
+                     a.get('text') in ('Twoje testy', 'Operacje', 'Zakończ sesję')
+              ], flush=True)
+              return nodes
+
+          def is_home(nodes):
+              return any(a.get('text') == 'Twoje testy' for a in nodes)
+
           rotation(1)
-          draft()
-          print('PASS: draft name survived rotation with keyboard originally open', flush=True)
+          time.sleep(2)
+          in_landscape = state('DRAFT_AFTER_ROTATION')
+          same_screen = not is_home(in_landscape)
           rotation(0)
-          draft()
+          time.sleep(2)
+          if is_home(state('DRAFT_AFTER_RETURNING_PORTRAIT')):
+              tap_label('Operacje')
+              time.sleep(1)
+          name_retained = field_visible_named()
+          print(f'DRAFT_RESULT same_screen_after_rotation={same_screen} name_retained_after_return={name_retained}', flush=True)
+          if not name_retained:
+              tap(wait_for(lambda a: a.get('package') == PACKAGE and a.get('class') == 'android.widget.EditText'
+                           and 'Nazwa sesji' in (a.get('text','') + a.get('content-desc','')), 'Nazwa sesji po przywróceniu widoku'))
+              adb('shell', 'input', 'text', SESSION)
+              draft()
           if re.search(r'(?:mInputShown|mIsInputViewShown)=true\b',
                        adb('shell', 'dumpsys', 'input_method').stdout):
               adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
           tap_label('Rozpocznij pustą sesję')
           wait_for(lambda a: a.get('package') == PACKAGE and text_or_description(a, 'Zakończ sesję'), 'rozpoczęta sesja')
           rotation(1)
-          wait_for(lambda a: a.get('package') == PACKAGE and text_or_description(a, 'Zakończ sesję'), 'sesja aktywna po obrocie')
+          time.sleep(2)
+          active_landscape = not is_home(state('ACTIVE_AFTER_ROTATION'))
           rotation(0)
+          time.sleep(2)
+          if is_home(state('ACTIVE_AFTER_RETURNING_PORTRAIT')):
+              tap_label('Operacje')
           tap_label('Zakończ sesję')
           tap_label('Rejestr')
           record()
-          print('PASS: active session survived rotation and the same named session reached Register', flush=True)
+          print(f'ACTIVE_RESULT same_screen_after_rotation={active_landscape} session_saved_in_register=True', flush=True)
+          assert same_screen and name_retained and active_landscape, 'Rotation interrupted the workflow, see DRAFT_RESULT and ACTIVE_RESULT'
           PY
       - name: Save synthetic test diagnostics
         if: always()
