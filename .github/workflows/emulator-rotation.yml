@@ -153,8 +153,15 @@ jobs:
                               and a.get('text') == value and a.get('focused') == 'true', 'visible focused session name')
               bounds = [int(x) for x in re.findall(r'\d+', node['bounds'])]
               assert bounds[3] - bounds[1] >= 24, f'Name field is clipped: {node["bounds"]}'
-              assert re.search(r'(?:mInputShown|mIsInputViewShown)=true\b',
-                               adb('shell', 'dumpsys', 'input_method').stdout), 'Keyboard did not reopen'
+              deadline = time.monotonic() + 25
+              while time.monotonic() < deadline:
+                  result = adb('shell', 'dumpsys', 'input_method', check=False)
+                  if result.returncode == 0 and re.search(r'(?:mInputShown|mIsInputViewShown)=true\b', result.stdout):
+                      break
+                  time.sleep(1)
+              else:
+                  assert result.returncode == 0, f'Emulator connection lost: {result.stderr.strip()}'
+                  raise AssertionError('Keyboard did not reopen')
 
           rotation(1)
           verify_editing(SESSION)
