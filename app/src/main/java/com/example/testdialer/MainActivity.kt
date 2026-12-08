@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Rect
 import android.widget.ProgressBar
 import androidx.core.view.WindowInsetsCompat
 import java.util.concurrent.Executors
@@ -32,6 +34,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.lifecycle.ViewModelProvider
 import androidx.core.view.ViewCompat
+import androidx.core.view.doOnNextLayout
 import com.example.testdialer.data.CellularDataInput
 import com.example.testdialer.data.CellularDataUiState
 import com.example.testdialer.data.hasVpnTransport
@@ -130,6 +133,9 @@ class MainActivity : ComponentActivity() {
     private var dataUnitDraft = "MB"
     private var runNameDraft = ""
     private var runNameSelection = Int.MAX_VALUE
+    private var runNameField: NoteEditText? = null
+    private var restoreRunNameFocus = false
+    private var restoreRunNameKeyboard = false
     private var manualSessionNameDraft = ""
     private var manualSessionTargetDraft = ""
     private var manualSessionNameSelection = Int.MAX_VALUE
@@ -340,6 +346,11 @@ class MainActivity : ComponentActivity() {
             ?: AppSection.TEST
         currentTestType = savedInstanceState?.getString(STATE_CURRENT_TEST_TYPE)
             ?.let { saved -> TestType.entries.firstOrNull { it.name == saved } } ?: TestType.VOICE
+        restoreRunNameFocus = currentSection == AppSection.TEST &&
+            savedInstanceState?.getBoolean(STATE_RUN_NAME_FOCUSED) == true
+        restoreRunNameKeyboard = restoreRunNameFocus &&
+            savedInstanceState?.getBoolean(STATE_RUN_NAME_KEYBOARD) == true
+
 
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -366,7 +377,7 @@ class MainActivity : ComponentActivity() {
         contentHost.addView(testSection)
         contentHost.addView(registerSection)
 
-        root.addView(LinearLayout(this).apply {
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dimen(20), dimen(4), dimen(12), dimen(4))
@@ -380,12 +391,25 @@ class MainActivity : ComponentActivity() {
             contentDescription = getString(R.string.settings_accessibility)
             setOnClickListener { showAppearanceSettings() }
             })
-        })
+        }
+        root.addView(header)
         root.addView(contentHost)
-        root.addView(createBottomNavigation())
+        val navigation = createBottomNavigation()
+        root.addView(navigation)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            val editingName = currentSection == AppSection.TEST && runNameField?.hasFocus() == true
+            val hideChrome = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+                editingName && insets.isVisible(WindowInsetsCompat.Type.ime())
+            val chromeVisibility = if (hideChrome) View.GONE else View.VISIBLE
+            if (header.visibility != chromeVisibility) {
+                header.visibility = chromeVisibility
+                navigation.visibility = chromeVisibility
+            }
+            if (editingName && view.isLayoutRequested) {
+                view.doOnNextLayout { revealRunNameField() }
+            }
             insets
         }
         setContentView(root)
@@ -495,6 +519,29 @@ class MainActivity : ComponentActivity() {
         showSection(currentSection)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || !restoreRunNameFocus) return
+        val field = runNameField ?: return
+        restoreRunNameFocus = false
+        val showKeyboard = restoreRunNameKeyboard
+        restoreRunNameKeyboard = false
+        if (currentSection != AppSection.TEST) return
+        field.requestFocus()
+        field.post {
+            if (field === runNameField && field.hasFocus()) {
+                revealRunNameField()
+                if (showKeyboard) ViewCompat.getWindowInsetsController(field)?.show(WindowInsetsCompat.Type.ime())
+            }
+        }
+    }
+
+    private fun revealRunNameField() {
+        val field = runNameField ?: return
+        if (!field.hasFocus() || !field.isShown) return
+        field.requestRectangleOnScreen(Rect(0, 0, field.width, field.height), true)
+    }
+
     override fun onStart() {
         super.onStart()
         registerNetworkCallback()
@@ -537,6 +584,15 @@ class MainActivity : ComponentActivity() {
         outState.putString("dataUnitDraft", dataUnitDraft)
         outState.putString("runNameDraft", runNameDraft)
         outState.putInt(STATE_RUN_NAME_SELECTION, runNameSelection)
+        val field = runNameField
+        val editingName = currentSection == AppSection.TEST && field?.hasFocus() == true
+        outState.putBoolean(STATE_RUN_NAME_FOCUSED, editingName || restoreRunNameFocus)
+        outState.putBoolean(
+            STATE_RUN_NAME_KEYBOARD,
+            restoreRunNameKeyboard || (editingName && field?.let {
+                ViewCompat.getRootWindowInsets(it)?.isVisible(WindowInsetsCompat.Type.ime())
+            } == true),
+        )
         outState.putString(STATE_MANUAL_SESSION_NAME_DRAFT, manualSessionNameDraft)
         outState.putString(STATE_MANUAL_SESSION_TARGET_DRAFT, manualSessionTargetDraft)
         outState.putInt(STATE_MANUAL_SESSION_NAME_SELECTION, manualSessionNameSelection)
@@ -750,6 +806,8 @@ class MainActivity : ComponentActivity() {
 
     private fun renderActiveRun() {
         if (!::runHomeView.isInitialized) return
+        val nameWasFocused = currentSection == AppSection.TEST && runNameField?.hasFocus() == true
+        runNameField = null
         runHomeView.runHost.removeAllViews()
         runHomeView.taskListHost.removeAllViews()
         val state = activeRunState
@@ -774,7 +832,15 @@ class MainActivity : ComponentActivity() {
                         runNameSelection = selection
                     }
                 }
+                runNameField = name
+                name.setOnFocusChangeListener { _, _ ->
+                    ViewCompat.requestApplyInsets(window.decorView)
+                }
                 addView(name)
+                if (nameWasFocused) {
+                    name.requestFocus()
+                    name.post { if (name === runNameField) revealRunNameField() }
+                }
                 addView(spaceVertical(dimen(10)))
                 addView(Button(this@MainActivity).apply {
                     setText(R.string.run_start_empty)
@@ -3631,6 +3697,8 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val STATE_RUN_NAME_SELECTION = "runNameSelection"
+        const val STATE_RUN_NAME_FOCUSED = "runNameFocused"
+        const val STATE_RUN_NAME_KEYBOARD = "runNameKeyboard"
         const val STATE_MANUAL_SESSION_NAME_DRAFT = "manualSessionNameDraft"
         const val STATE_MANUAL_SESSION_TARGET_DRAFT = "manualSessionTargetDraft"
         const val STATE_MANUAL_SESSION_NAME_SELECTION = "manualSessionNameSelection"
