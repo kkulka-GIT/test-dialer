@@ -154,7 +154,10 @@ class ReportWorkflowUiTest {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
         button(activity, R.string.run_choose_scenario).performClick()
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 1, 1)
+        val chooser = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        assertTrue(chooser.isShowing)
+        chooser.listView.performItemClick(null, 1, 1)
+        assertFalse(chooser.isShowing)
         var open: Button? = null
         for (attempt in 0 until 100) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -175,7 +178,8 @@ class ReportWorkflowUiTest {
         val scroll = generateSequence(host.parent) { it.parent }.filterIsInstance<android.widget.ScrollView>().first()
         assertTrue("Opening a task must reveal its form", host.getGlobalVisibleRect(android.graphics.Rect()))
         assertNull(Shadows.shadowOf(activity).nextStartedActivity)
-        assertNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())
+        assertSame(chooser, org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())
+        assertFalse(chooser.isShowing)
         controller.pause().stop().destroy()
     }
 
