@@ -762,7 +762,9 @@ class MainActivity : ComponentActivity() {
             runHomeView.showExecutionOnly(false, false)
             runHomeView.executionContextHost.removeAllViews()
             runHomeView.runHost.addView(createCard {
-                addView(createCardTitle(getString(R.string.run_empty_title)))
+                addView(createCardTitle(getString(R.string.run_empty_title)).apply {
+                    ViewCompat.setAccessibilityHeading(this, true)
+                })
                 addView(spaceVertical(dimen(6)))
                 addView(createBodyText(getString(R.string.run_start_description)))
                 addView(spaceVertical(dimen(12)))
@@ -776,26 +778,18 @@ class MainActivity : ComponentActivity() {
                 }
                 addView(name)
                 addView(spaceVertical(dimen(10)))
-                addView(Button(this@MainActivity).apply {
-                    setText(R.string.run_start_empty)
-                    isAllCaps = false
-                    minHeight = dimen(50)
+                addView(reportButton(getString(R.string.run_start_empty)) {
+                    activeRunViewModel.startEmpty(name.text.toString())
+                }.apply {
                     isEnabled = !state.busy && !state.executionInProgress
-                    background = pillBackground(ColorPalette.accent)
-                    setTextColor(ColorPalette.onAccent)
-                    setOnClickListener { activeRunViewModel.startEmpty(name.text.toString()) }
                 })
                 addView(spaceVertical(dimen(8)))
                 addView(Button(this@MainActivity).apply {
-                    setText(R.string.run_start_scenario)
+                    setText(R.string.run_choose_scenario)
                     isAllCaps = false
                     minHeight = dimen(50)
                     isEnabled = !state.busy && !state.executionInProgress
-                    setOnClickListener { activeRunViewModel.startScenario(LocalScenarioCatalog.smoke) }
-                })
-                addView(spaceVertical(dimen(8)))
-                addView(reportButton(getString(R.string.quota_scenario)) { startDataScenario() }.apply {
-                    isEnabled = !state.busy && !state.executionInProgress
+                    setOnClickListener { showRunScenarioChooser() }
                 })
             })
             runHomeView.selectorHost.visibility = View.GONE
@@ -882,6 +876,28 @@ class MainActivity : ComponentActivity() {
         runHomeView.manualSessionHost.visibility = View.GONE
         renderExecutionContext(currentTestType)
         runHomeView.showExecutionOnly(executionFocused)
+    }
+
+    private fun showRunScenarioChooser() {
+        if (repeatPreparationBlocked()) return
+        val choices = arrayOf(
+            getString(R.string.run_scenario_basic_choice),
+            getString(R.string.quota_scenario),
+            getString(R.string.run_scenario_saved_choice),
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.run_choose_scenario)
+            .setItems(choices) { _, selected ->
+                if (!repeatPreparationBlocked()) {
+                    when (selected) {
+                        0 -> activeRunViewModel.startScenario(LocalScenarioCatalog.smoke)
+                        1 -> startDataScenario()
+                        2 -> showScenarioPlans()
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun requestRunCompletion() {

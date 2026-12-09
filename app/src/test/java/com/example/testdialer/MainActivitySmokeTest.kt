@@ -168,7 +168,8 @@ class MainActivitySmokeTest {
     @Test
     fun `planned Task actions name the Task for accessibility and reopen a fresh prefilled form`() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        findButton(activity, activity.getString(R.string.run_start_scenario)).performClick()
+        findButton(activity, activity.getString(R.string.run_choose_scenario)).performClick()
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
         val smsTitle = "SMS standard"
         val openDescription = activity.getString(R.string.task_open_accessibility, smsTitle)
         val skipDescription = activity.getString(R.string.task_skip_accessibility, smsTitle)
@@ -192,7 +193,8 @@ class MainActivitySmokeTest {
     @Test
     fun `planned execution keeps Run Task and stage visible with compact optional fields`() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        findButton(activity, activity.getString(R.string.run_start_scenario)).performClick()
+        findButton(activity, activity.getString(R.string.run_choose_scenario)).performClick()
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
         val taskTitle = "SMS standard"
         awaitButtonWithDescription(
             activity,
@@ -345,7 +347,8 @@ class MainActivitySmokeTest {
     fun `edited Scenario parameters survive rotation and remain executable`() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
-        findButton(activity, activity.getString(R.string.run_start_scenario)).performClick()
+        findButton(activity, activity.getString(R.string.run_choose_scenario)).performClick()
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
         awaitButtonWithDescription(
             activity,
             activity.getString(R.string.task_open_accessibility, "SMS standard"),
@@ -490,7 +493,8 @@ class MainActivitySmokeTest {
     fun `register detail survives rotation through retained view model state`() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
-        findButton(activity, activity.getString(R.string.run_start_scenario)).performClick()
+        findButton(activity, activity.getString(R.string.run_choose_scenario)).performClick()
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
         findButton(activity, activity.getString(R.string.nav_register)).performClick()
         val openRun = awaitButtonWithDescription(
             activity,

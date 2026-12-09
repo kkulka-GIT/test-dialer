@@ -1,0 +1,82 @@
+name: Test Dialer emulator session start
+
+on:
+  push:
+    branches: [ux/session-start-choices]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-dialer-emulator-session-start
+  cancel-in-progress: false
+
+jobs:
+  emulator-session-start:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build debug APK and verify existing UI regressions
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+          ./gradlew --no-daemon --console=plain assembleDebug testDebugUnitTest --tests '*RunNameDraftLifecycleTest' --tests '*ReportWorkflowUiTest' --tests '*MainActivitySmokeTest' --tests '*RunCompletionUiTest'
+      - name: Start an isolated Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager emulator "$image"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/test-dialer-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --name test_dialer_ci --package "$image" --path "$ANDROID_AVD_HOME/test_dialer_ci.avd" --force <<< "no"
+          if [[ ! -s "$ANDROID_AVD_HOME/test_dialer_ci.ini" ]]; then
+            printf "avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n" "$ANDROID_AVD_HOME/test_dialer_ci.avd" > "$ANDROID_AVD_HOME/test_dialer_ci.ini"
+          fi
+          test -s "$ANDROID_AVD_HOME/test_dialer_ci.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx test_dialer_ci
+          nohup "$ANDROID_HOME/emulator/emulator" -avd test_dialer_ci -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 < /dev/null &
+          emu_pid=$!
+          deadline=$((SECONDS + 240))
+          until adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -qx 1; do
+            if ! kill -0 "$emu_pid" 2>/dev/null || (( SECONDS >= deadline )); then
+              tail -100 "$RUNNER_TEMP/emulator.log"
+              exit 1
+            fi
+            sleep 2
+          done
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm dismiss-keyguard
+          adb -s emulator-5554 shell settings put system system_locales pl-PL
+      - name: Verify scenario and empty-session entry points
+        run: python3 scripts/test_session_start_emulator.py
+      - name: Save synthetic test diagnostics
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p diagnostics
+          cp "$RUNNER_TEMP/emulator.log" diagnostics/ 2>/dev/null || true
+          adb -s emulator-5554 exec-out screencap -p > diagnostics/last-screen.png || rm -f diagnostics/last-screen.png
+          if adb -s emulator-5554 shell uiautomator dump /sdcard/ci-final.xml; then
+            adb -s emulator-5554 exec-out cat /sdcard/ci-final.xml > diagnostics/last-hierarchy.xml
+          fi
+          adb -s emulator-5554 emu kill || true
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-session-start-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore

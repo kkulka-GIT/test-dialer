@@ -22,10 +22,12 @@
     <string name="run_home_description">Twoje testy sieci, w jednym miejscu</string>
     <string name="run_empty_title">Brak aktywnej sesji</string>
     <string name="run_empty_description">Dodaj połączenie, SMS lub test danych. Ten panel nie tworzy rekordu ani nie uruchamia usługi.</string>
-    <string name="run_start_description">Nazwij sesję i rozpocznij własny zestaw testów lub skorzystaj z gotowego scenariusza.</string>
+    <string name="run_start_description">Pusta sesja zaczyna się bez kroków i może mieć własną nazwę. Scenariusz ma już gotowe kroki.</string>
     <string name="run_name_hint">Nazwa sesji (opcjonalna)</string>
     <string name="run_start_empty">Rozpocznij pustą sesję</string>
-    <string name="run_start_scenario">Scenariusz: połączenie, SMS i dane</string>
+    <string name="run_choose_scenario">Wybierz scenariusz</string>
+    <string name="run_scenario_basic_choice">Połączenie, SMS i dane</string>
+    <string name="run_scenario_saved_choice">Zapisane plany sesji</string>
     <string name="run_active_status">Stan: aktywny</string>
     <string name="run_complete">Zakończ sesję</string>
     <string name="run_complete_pending_title">Pozostały niewykonane testy</string>

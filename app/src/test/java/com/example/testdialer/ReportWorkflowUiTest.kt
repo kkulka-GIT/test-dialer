@@ -153,7 +153,8 @@ class ReportWorkflowUiTest {
     @Test fun `data scenario starts without SMS input and open scrolls to data form`() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
-        button(activity, R.string.quota_scenario).performClick()
+        button(activity, R.string.run_choose_scenario).performClick()
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 1, 1)
         var open: Button? = null
         for (attempt in 0 until 100) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
