@@ -86,11 +86,23 @@ def main():
     tap(label("Zakończ sesję", scroll=True))
     tap(label("Wybierz scenariusz", scroll=True))
     tap(label("Połączenie, SMS i dane"))
+    preview_order = ("1. Voice krajowy", "2. SMS standard", "3. Data HTTPS")
+    message = find(lambda n: all(step in n.get("text", "") for step in preview_order),
+                   "preview contains all three numbered steps")["text"]
+    assert [message.index(step) for step in preview_order] == sorted(message.index(step) for step in preview_order)
+    label("Przygotuj sesję")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    label("Brak aktywnej sesji", scroll=True)
+    label("Rozpocznij pustą sesję", scroll=True)
+    assert not any("Zakończ sesję" == n.get("text") for n in nodes())
+    tap(label("Wybierz scenariusz", scroll=True))
+    tap(label("Połączenie, SMS i dane"))
+    tap(label("Przygotuj sesję"))
     label("Podstawowy test Voice / SMS / Data")
     progress(3)
     for name in ("Voice krajowy", "SMS standard", "Data HTTPS"):
         label(name, scroll=True)
-    print("PASS: built-in scenario displays its three original steps without events", flush=True)
+    print("PASS: ordered preview, Back kept the session inactive, confirmation prepared three steps and zero events", flush=True)
 
 
 if __name__ == "__main__":

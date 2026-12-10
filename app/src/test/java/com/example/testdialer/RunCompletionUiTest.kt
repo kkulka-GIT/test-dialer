@@ -66,6 +66,7 @@ class RunCompletionUiTest {
         val model = model(activity)
         button(activity, activity.getString(R.string.run_choose_scenario)).performClick()
         org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
         await { model.state.value?.active != null && model.state.value?.busy == false }
         val before = model.state.value!!.active!!
 
@@ -94,6 +95,7 @@ class RunCompletionUiTest {
         val model = model(activity)
         button(activity, activity.getString(R.string.run_choose_scenario)).performClick()
         org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
         await { model.state.value?.active != null && model.state.value?.busy == false }
         val task = model.state.value!!.active!!.tasks[1]
         val skip = buttonWithDescription(
@@ -138,6 +140,7 @@ class RunCompletionUiTest {
         val model = model(activity)
         button(activity, activity.getString(R.string.run_choose_scenario)).performClick()
         org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
         await { model.state.value?.active != null && model.state.value?.busy == false }
         val initial = model.state.value!!.active!!
         model.skip(initial.tasks[1].step.id)

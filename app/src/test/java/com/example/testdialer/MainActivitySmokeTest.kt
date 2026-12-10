@@ -170,6 +170,7 @@ class MainActivitySmokeTest {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         findButton(activity, activity.getString(R.string.run_choose_scenario)).performClick()
         org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
         val smsTitle = "SMS standard"
         val openDescription = activity.getString(R.string.task_open_accessibility, smsTitle)
         val skipDescription = activity.getString(R.string.task_skip_accessibility, smsTitle)
@@ -195,6 +196,7 @@ class MainActivitySmokeTest {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         findButton(activity, activity.getString(R.string.run_choose_scenario)).performClick()
         org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
         val taskTitle = "SMS standard"
         awaitButtonWithDescription(
             activity,
@@ -349,6 +351,7 @@ class MainActivitySmokeTest {
         val activity = controller.get()
         findButton(activity, activity.getString(R.string.run_choose_scenario)).performClick()
         org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
         awaitButtonWithDescription(
             activity,
             activity.getString(R.string.task_open_accessibility, "SMS standard"),
@@ -495,6 +498,7 @@ class MainActivitySmokeTest {
         val activity = controller.get()
         findButton(activity, activity.getString(R.string.run_choose_scenario)).performClick()
         org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
         findButton(activity, activity.getString(R.string.nav_register)).performClick()
         val openRun = awaitButtonWithDescription(
             activity,

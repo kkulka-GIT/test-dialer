@@ -43,6 +43,7 @@ import com.example.testdialer.domain.TestAction
 import com.example.testdialer.active.ActiveRunUiState
 import com.example.testdialer.active.ActiveRunViewModel
 import com.example.testdialer.active.ActiveTaskStatus
+import com.example.testdialer.active.LocalScenario
 import com.example.testdialer.active.LocalScenarioCatalog
 import com.example.testdialer.domain.ServiceType
 import com.example.testdialer.domain.TestRunStatus
@@ -890,11 +891,26 @@ class MainActivity : ComponentActivity() {
             .setItems(choices) { _, selected ->
                 if (!repeatPreparationBlocked()) {
                     when (selected) {
-                        0 -> activeRunViewModel.startScenario(LocalScenarioCatalog.smoke)
-                        1 -> startDataScenario()
+                        0 -> showBuiltInScenarioPreview(LocalScenarioCatalog.smoke)
+                        1 -> showBuiltInScenarioPreview(LocalScenarioCatalog.dataQuota())
                         2 -> showScenarioPlans()
                     }
                 }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showBuiltInScenarioPreview(scenario: LocalScenario) {
+        val steps = scenario.steps.mapIndexed { index, step ->
+            getString(R.string.run_scenario_preview_step, index + 1, step.title)
+        }.joinToString("\n")
+        AlertDialog.Builder(this)
+            .setTitle(scenario.name)
+            .setMessage(getString(R.string.run_scenario_preview_message, steps))
+            .setPositiveButton(R.string.run_scenario_prepare) { _, _ ->
+                if (repeatPreparationBlocked()) templateTransferMessage(getString(R.string.run_scenario_prepare_blocked))
+                else activeRunViewModel.startScenario(scenario)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()

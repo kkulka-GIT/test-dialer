@@ -28,6 +28,10 @@
     <string name="run_choose_scenario">Wybierz scenariusz</string>
     <string name="run_scenario_basic_choice">Połączenie, SMS i dane</string>
     <string name="run_scenario_saved_choice">Zapisane plany sesji</string>
+    <string name="run_scenario_preview_step">%1$d. %2$s</string>
+    <string name="run_scenario_preview_message">%1$s\n\nPrzygotowanie sesji nie uruchamia żadnego kroku.</string>
+    <string name="run_scenario_prepare">Przygotuj sesję</string>
+    <string name="run_scenario_prepare_blocked">Najpierw zakończ bieżącą sesję lub test.</string>
     <string name="run_active_status">Stan: aktywny</string>
     <string name="run_complete">Zakończ sesję</string>
     <string name="run_complete_pending_title">Pozostały niewykonane testy</string>

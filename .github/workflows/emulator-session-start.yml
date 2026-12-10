@@ -1,15 +1,15 @@
-name: Test Dialer emulator session start
+name: Test Dialer emulator scenario preview
 
 on:
   push:
-    branches: [ux/session-start-choices]
+    branches: [ux/scenario-preview]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: test-dialer-emulator-session-start
+  group: test-dialer-emulator-scenario-preview
   cancel-in-progress: false
 
 jobs:
