@@ -64,9 +64,7 @@ class RunCompletionUiTest {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
         val model = model(activity)
-        button(activity, activity.getString(R.string.run_choose_scenario)).performClick()
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        prepareBuiltInScenario(activity)
         await { model.state.value?.active != null && model.state.value?.busy == false }
         val before = model.state.value!!.active!!
 
@@ -93,9 +91,7 @@ class RunCompletionUiTest {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
         val model = model(activity)
-        button(activity, activity.getString(R.string.run_choose_scenario)).performClick()
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        prepareBuiltInScenario(activity)
         await { model.state.value?.active != null && model.state.value?.busy == false }
         val task = model.state.value!!.active!!.tasks[1]
         val skip = buttonWithDescription(
@@ -138,9 +134,7 @@ class RunCompletionUiTest {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
         val model = model(activity)
-        button(activity, activity.getString(R.string.run_choose_scenario)).performClick()
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        prepareBuiltInScenario(activity)
         await { model.state.value?.active != null && model.state.value?.busy == false }
         val initial = model.state.value!!.active!!
         model.skip(initial.tasks[1].step.id)
@@ -190,6 +184,23 @@ class RunCompletionUiTest {
         assertSame(previousDialog, ShadowAlertDialog.getLatestAlertDialog())
         assertNull(Shadows.shadowOf(activity).nextStartedActivity)
         controller.pause().stop().destroy()
+    }
+
+    private fun prepareBuiltInScenario(activity: MainActivity) {
+        val title = activity.getString(R.string.run_choose_scenario)
+        fun enabledChooser() = views(activity.findViewById(android.R.id.content)).filterIsInstance<Button>()
+            .firstOrNull { it.text.toString() == title && it.isEnabled && it.isShown }
+
+        await { enabledChooser() != null }
+        checkNotNull(enabledChooser()).performClick()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        val chooser = checkNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        check(chooser.isShowing)
+        checkNotNull(chooser.listView) { "Scenario choices were not shown" }.performItemClick(null, 0, 0)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        val preview = checkNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        check(preview !== chooser && preview.isShowing) { "Scenario preview did not open" }
+        checkNotNull(preview.getButton(AlertDialog.BUTTON_POSITIVE)).performClick()
     }
 
     private fun model(activity: MainActivity) = MainActivity::class.java.getDeclaredField("activeRunViewModel")
