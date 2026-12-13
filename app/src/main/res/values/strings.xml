@@ -50,6 +50,15 @@
     <string name="observation_confirm_cancel">Wróć do obserwacji</string>
     <string name="observation_confirm_save">Zapisz obserwację</string>
     <string name="run_no_planned_tasks">Brak zaplanowanych testów. Dodaj ręczny test Voice, SMS lub Data.</string>
+    <string name="task_summary_voice">Krok %1$d · Połączenie · Numer %2$s</string>
+    <string name="task_summary_sms">Krok %1$d · SMS · Odbiorca %2$s</string>
+    <string name="task_summary_data">Krok %1$d · Dane · %2$s · %3$s</string>
+    <string name="task_summary_unknown_host">Serwer do sprawdzenia</string>
+    <string name="task_summary_volume_in_form">Ilość w formularzu</string>
+    <string name="task_summary_volume_gb">%1$d GB</string>
+    <string name="task_summary_volume_mb">%1$d MB</string>
+    <string name="task_summary_volume_kb">%1$d kB</string>
+    <string name="task_summary_volume_bytes">%1$d B</string>
     <string name="task_pending">Niewykonany</string>
     <string name="task_done">Wykonany</string>
     <string name="task_skipped">Pominięty</string>

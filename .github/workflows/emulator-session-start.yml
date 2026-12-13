@@ -2,7 +2,7 @@ name: Test Dialer combined emulator checks
 
 on:
   push:
-    branches: [test/combined-session-rotation]
+    branches: [test/combined-session-rotation, ux/scenario-step-list]
   workflow_dispatch:
 
 permissions:

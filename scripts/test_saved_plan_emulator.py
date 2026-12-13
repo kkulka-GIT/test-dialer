@@ -7,6 +7,11 @@ from test_session_start_emulator import ADB, PACKAGE, adb, bounds, find, label, 
 
 NAME = "Plan kontrolny emulatora"
 TITLES = ("Zulu test SMS", "Alfa test danych", "Mango test SMS")
+DETAILS = (
+    "Krok 1 · SMS · Odbiorca +12025550101",
+    "Krok 2 · Dane · example.invalid · 1 MB",
+    "Krok 3 · SMS · Odbiorca +12025550102",
+)
 PREFS = "shared_prefs/scenario-plans-v1.xml"
 
 
@@ -14,8 +19,8 @@ def seed_plan():
     # Seed only the saved-plan storage. Real plan loading and every later step use the UI.
     steps = [
         {"title": TITLES[0], "type": "SMS", "target": "+12025550101", "message": "Test Zulu"},
-        {"title": TITLES[1], "type": "DATA", "target": "https://example.invalid/fixture",
-         "requiresBytes": True, "bytes": 1048576},
+        {"title": TITLES[1], "type": "DATA", "target": "https://example.invalid/fixture?fixture=only",
+         "requiresBytes": True, "bytes": 1000000},
         {"title": TITLES[2], "type": "SMS", "target": "+12025550102", "message": "Test Mango"},
     ]
     for step in steps:
@@ -44,23 +49,24 @@ def open_saved_preview():
         "saved plan preview with three distinctive steps",
     )["text"]
     assert tuple(sorted(TITLES, key=summary.index)) == TITLES, summary
-    assert f"{TITLES[1]} · 1048576 B" in summary, summary
+    assert f"{TITLES[1]} · 1000000 B" in summary, summary
     label("Przygotuj nową sesję")
 
 
-def visible_step_order():
+def visible_step_details():
     # Start above all cards; only pan down, with overlapping viewports. An exact title
     # identifies one card even when successive snapshots contain the same visible card.
+    expected = tuple(line for card in zip(TITLES, DETAILS) for line in card)
     seen = []
-    for _ in range(16):
+    for _ in range(22):
         snapshot = nodes()
         visible = sorted(
-            (bounds(n)[1], n["text"]) for n in snapshot if n.get("text") in TITLES
+            (bounds(n)[1], n["text"]) for n in snapshot if n.get("text") in expected
         )
         for _, name in visible:
             if name not in seen:
                 seen.append(name)
-        if len(seen) == len(TITLES):
+        if len(seen) == len(expected):
             return tuple(seen)
         area = next((n for n in snapshot if n.get("scrollable") == "true"), None)
         assert area is not None, f"Could not scroll active steps: {seen!r}"
@@ -68,7 +74,7 @@ def visible_step_order():
         x, h = (x1 + x2) // 2, y2 - y1
         adb("shell", "input", "swipe", str(x), str(y1 + h * 3 // 4),
             str(x), str(y1 + h * 7 // 20), "450")
-    raise AssertionError(f"Missing step titles in active session: {seen!r}")
+    raise AssertionError(f"Missing step titles or summaries in active session: {seen!r}")
 
 
 def main():
@@ -97,9 +103,24 @@ def main():
         scroll=True,
     )
     assert summary.get("text")
-    actual_order = visible_step_order()
-    assert actual_order == TITLES, actual_order
-    print("PASS: active saved plan retains SMS/data/SMS order, 3 pending, 0 events", flush=True)
+    visible = visible_step_details()
+    expected = tuple(line for card in zip(TITLES, DETAILS) for line in card)
+    assert visible == expected, visible
+    print("PASS: saved plan shows ordered titles, step numbers, service types and configured parameters, with zero events", flush=True)
+
+    # Open only the existing test form. Do not launch the SMS composer.
+    tap(label(f"Otwórz test: {TITLES[-1]}", scroll=True))
+    def edit_field(value):
+        return find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == value,
+                    f"SMS input containing {value!r}", scroll=True)
+
+    edit_field("+12025550102")
+    tap(edit_field("Test Mango"))
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+    adb("shell", "input", "text", "-CI")
+    edit_field("Test Mango-CI")
+    label("Otwórz aplikację SMS", scroll=True)
+    print("PASS: the correct SMS form opens with preset recipient and editable text without sending", flush=True)
 
 
 if __name__ == "__main__":

@@ -45,6 +45,7 @@ import com.example.testdialer.domain.StepId
 import com.example.testdialer.domain.TestAction
 import com.example.testdialer.active.ActiveRunUiState
 import com.example.testdialer.active.ActiveRunViewModel
+import com.example.testdialer.active.ActiveTask
 import com.example.testdialer.active.ActiveTaskStatus
 import com.example.testdialer.active.LocalScenario
 import com.example.testdialer.active.LocalScenarioCatalog
@@ -906,9 +907,11 @@ class MainActivity : ComponentActivity() {
         })
         if (active.tasks.isEmpty()) {
             runHomeView.taskListHost.addView(createBodyText(getString(R.string.run_no_planned_tasks)))
-        } else active.tasks.forEach { task ->
+        } else active.tasks.forEachIndexed { index, task ->
             runHomeView.taskListHost.addView(createCard {
-                addView(createCardTitle(task.step.title))
+                addView(createCardTitle(task.step.title).apply { ViewCompat.setAccessibilityHeading(this, true) })
+                addView(spaceVertical(dimen(4)))
+                addView(createBodyText(plannedStepSummary(index + 1, task)))
                 addView(spaceVertical(dimen(4)))
                 addView(createStatusText(when (task.status) {
                     ActiveTaskStatus.PENDING -> getString(R.string.task_pending)
@@ -944,6 +947,26 @@ class MainActivity : ComponentActivity() {
         renderExecutionContext(currentTestType)
         runHomeView.showExecutionOnly(executionFocused)
     }
+
+    private fun plannedStepSummary(position: Int, task: ActiveTask): String =
+        when (val action = task.step.action) {
+            is TestAction.Voice -> getString(R.string.task_summary_voice, position, action.destination)
+            is TestAction.Sms -> getString(R.string.task_summary_sms, position, action.destination)
+            is TestAction.Data -> {
+                // Show the host, not URL paths or query parameters that may contain test tokens.
+                val host = Uri.parse(action.target).host?.takeIf { it.isNotBlank() }
+                    ?: getString(R.string.task_summary_unknown_host)
+                val bytes = task.requestedBytes
+                val volume = when {
+                    bytes == null -> getString(R.string.task_summary_volume_in_form)
+                    bytes % 1_000_000_000L == 0L -> getString(R.string.task_summary_volume_gb, bytes / 1_000_000_000L)
+                    bytes % 1_000_000L == 0L -> getString(R.string.task_summary_volume_mb, bytes / 1_000_000L)
+                    bytes % 1_000L == 0L -> getString(R.string.task_summary_volume_kb, bytes / 1_000L)
+                    else -> getString(R.string.task_summary_volume_bytes, bytes)
+                }
+                getString(R.string.task_summary_data, position, host, volume)
+            }
+        }
 
     private fun showRunScenarioChooser() {
         if (repeatPreparationBlocked()) return
