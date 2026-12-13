@@ -2,7 +2,7 @@ name: Test Dialer combined emulator checks
 
 on:
   push:
-    branches: [test/combined-session-rotation, ux/scenario-step-list]
+    branches: [test/combined-session-rotation, ux/scenario-step-list, test/scenario-step-list-large-font]
   workflow_dispatch:
 
 permissions:
@@ -177,6 +177,18 @@ jobs:
           verify_editing(SESSION + '-Continued')
           print('PASS: visible focused draft, open keyboard, continued editing and text retained in both orientations')
           PY
+      - name: Verify the saved plan with enlarged system text
+        if: github.ref_name == 'test/scenario-step-list-large-font'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          original="$(adb -s emulator-5554 shell settings get system font_scale | tr -d '\r')"
+          trap 'if [[ "$original" == "null" ]]; then adb -s emulator-5554 shell settings delete system font_scale; else adb -s emulator-5554 shell settings put system font_scale "$original"; fi' EXIT
+          adb -s emulator-5554 shell settings put system font_scale 1.5
+          adb -s emulator-5554 shell settings get system font_scale | tr -d '\r' | grep -Fx 1.5
+          adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
+          TEST_DIALER_LARGE_FONT=1 python3 scripts/test_saved_plan_emulator.py
       - name: Save synthetic test diagnostics
         if: always()
         shell: bash

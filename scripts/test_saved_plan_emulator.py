@@ -1,6 +1,8 @@
 """Check a pre-seeded fictional saved plan on the disposable CI emulator."""
 import json
+import os
 import subprocess
+from pathlib import Path
 from xml.etree import ElementTree
 
 from test_session_start_emulator import ADB, PACKAGE, adb, bounds, find, label, nodes, tap
@@ -58,7 +60,8 @@ def visible_step_details():
     # identifies one card even when successive snapshots contain the same visible card.
     expected = tuple(line for card in zip(TITLES, DETAILS) for line in card)
     seen = []
-    for _ in range(22):
+    large_font = os.environ.get("TEST_DIALER_LARGE_FONT") == "1"
+    for _ in range(30 if large_font else 22):
         snapshot = nodes()
         visible = sorted(
             (bounds(n)[1], n["text"]) for n in snapshot if n.get("text") in expected
@@ -66,6 +69,10 @@ def visible_step_details():
         for _, name in visible:
             if name not in seen:
                 seen.append(name)
+                if large_font and name in DETAILS:
+                    png = Path(f"diagnostics/enlarged-step-{DETAILS.index(name) + 1}.png")
+                    with png.open("wb") as file:
+                        subprocess.run([*ADB, "exec-out", "screencap", "-p"], stdout=file, check=True, timeout=30)
         if len(seen) == len(expected):
             return tuple(seen)
         area = next((n for n in snapshot if n.get("scrollable") == "true"), None)
@@ -107,6 +114,14 @@ def main():
     expected = tuple(line for card in zip(TITLES, DETAILS) for line in card)
     assert visible == expected, visible
     print("PASS: saved plan shows ordered titles, step numbers, service types and configured parameters, with zero events", flush=True)
+
+    if os.environ.get("TEST_DIALER_LARGE_FONT") == "1":
+        # Check the final card's action and cancel the skip. No status is changed.
+        tap(label(f"Pomiń test: {TITLES[-1]}", scroll=True))
+        label("Pominąć ten test?")
+        tap(label("Wróć do testów"))
+        print("PASS: enlarged font, ordered labels exposed and Skip confirmation can be cancelled", flush=True)
+        return
 
     # Open only the existing test form. Do not launch the SMS composer.
     tap(label(f"Otwórz test: {TITLES[-1]}", scroll=True))
