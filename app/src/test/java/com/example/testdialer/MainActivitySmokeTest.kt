@@ -168,9 +168,7 @@ class MainActivitySmokeTest {
     @Test
     fun `planned Task actions name the Task for accessibility and reopen a fresh prefilled form`() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        findButton(activity, activity.getString(R.string.run_choose_scenario)).performClick()
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        prepareBuiltInScenario(activity)
         val smsTitle = "SMS standard"
         val openDescription = activity.getString(R.string.task_open_accessibility, smsTitle)
         val skipDescription = activity.getString(R.string.task_skip_accessibility, smsTitle)
@@ -194,9 +192,7 @@ class MainActivitySmokeTest {
     @Test
     fun `planned execution keeps Run Task and stage visible with compact optional fields`() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        findButton(activity, activity.getString(R.string.run_choose_scenario)).performClick()
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        prepareBuiltInScenario(activity)
         val taskTitle = "SMS standard"
         awaitButtonWithDescription(
             activity,
@@ -349,9 +345,7 @@ class MainActivitySmokeTest {
     fun `edited Scenario parameters survive rotation and remain executable`() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
-        findButton(activity, activity.getString(R.string.run_choose_scenario)).performClick()
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        prepareBuiltInScenario(activity)
         awaitButtonWithDescription(
             activity,
             activity.getString(R.string.task_open_accessibility, "SMS standard"),
@@ -496,9 +490,7 @@ class MainActivitySmokeTest {
     fun `register detail survives rotation through retained view model state`() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
-        findButton(activity, activity.getString(R.string.run_choose_scenario)).performClick()
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
-        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        prepareBuiltInScenario(activity)
         findButton(activity, activity.getString(R.string.nav_register)).performClick()
         val openRun = awaitButtonWithDescription(
             activity,
@@ -522,6 +514,33 @@ class MainActivitySmokeTest {
         val text = collectText(rotated.findViewById(android.R.id.content))
         assertTrue(text.contains(rotated.getString(R.string.register_events_title)))
         assertTrue(text.contains(rotated.getString(R.string.register_back_to_runs)))
+    }
+
+    private fun prepareBuiltInScenario(activity: MainActivity) {
+        val ui = Shadows.shadowOf(Looper.getMainLooper())
+        val title = activity.getString(R.string.run_choose_scenario)
+        fun enabledChooserButton(): Button? {
+            repeat(100) {
+                ui.idle()
+                descendants(activity.findViewById(android.R.id.content)).filterIsInstance<Button>()
+                    .firstOrNull { it.text.toString() == title && it.isEnabled && it.isShown }
+                    ?.let { return it }
+                // Restoring the active run uses the repository executor.
+                Thread.sleep(10)
+            }
+            return null
+        }
+        checkNotNull(enabledChooserButton()) { "Scenario button did not become ready" }.performClick()
+        ui.idle()
+        val chooser = checkNotNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()) {
+            "Scenario chooser did not open"
+        }
+        check(chooser.isShowing)
+        checkNotNull(chooser.listView) { "Scenario choices were not shown" }.performItemClick(null, 0, 0)
+        ui.idle()
+        val preview = checkNotNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())
+        check(preview !== chooser && preview.isShowing) { "Scenario preview did not open" }
+        checkNotNull(preview.getButton(android.app.AlertDialog.BUTTON_POSITIVE)).performClick()
     }
 
     private fun findButton(activity: MainActivity, text: String): Button {
