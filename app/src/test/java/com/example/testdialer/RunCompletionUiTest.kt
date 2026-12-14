@@ -191,8 +191,13 @@ class RunCompletionUiTest {
         fun enabledChooser() = views(activity.findViewById(android.R.id.content)).filterIsInstance<Button>()
             .firstOrNull { it.text.toString() == title && it.isEnabled && it.isShown }
 
-        await { enabledChooser() != null }
-        checkNotNull(enabledChooser()).performClick()
+        // The visible button can be enabled before the other session view model’s
+        // initial loading finishes. Wait for the same guard the click uses.
+        val preparationBlocked = MainActivity::class.java.getDeclaredMethod("repeatPreparationBlocked").apply {
+            isAccessible = true
+        }
+        await { enabledChooser() != null && preparationBlocked.invoke(activity) == false }
+        check(checkNotNull(enabledChooser()).performClick()) { "Scenario chooser button did not handle the click" }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         val chooser = checkNotNull(ShadowAlertDialog.getLatestAlertDialog())
         check(chooser.isShowing)
