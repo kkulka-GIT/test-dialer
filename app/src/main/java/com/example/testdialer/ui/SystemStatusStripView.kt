@@ -3,107 +3,133 @@ package com.example.testdialer.ui
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.example.testdialer.R
 
-internal class SystemStatusStripView(
-    context: Context,
-    simLabel: String,
-    networkLabel: String,
-    cellularLabel: String,
-    simSymbol: String,
-    networkSymbol: String,
-    cellularSymbol: String,
-    wifiLabel: String,
-    wifiSymbol: String,
-) : LinearLayout(context) {
-    private val simBadge = createBadge(simSymbol, simLabel)
-    private val networkBadge = createBadge(networkSymbol, networkLabel)
-    private val cellularBadge = createBadge(cellularSymbol, cellularLabel)
-    private val wifiBadge = createBadge(wifiSymbol, wifiLabel)
+internal class SystemStatusStripView(context: Context) : LinearLayout(context) {
+    private data class Item(val label: String, val icon: Int,
+        val shortValue: (PhoneNetworkStatus) -> String, val detailValue: (PhoneNetworkStatus) -> String)
+    private val items = listOf(
+        Item("SIM", R.drawable.ic_status_sim, { it.sim.substringBefore(" (") }, { it.sim }),
+        Item("Dane", R.drawable.ic_status_data, { it.cellular.substringBefore(" ·") }, { it.cellular }),
+        Item("Wi-Fi", R.drawable.ic_status_wifi, { wifiShort(it.wifi) }, { it.wifi }),
+        Item("VPN", R.drawable.ic_status_network, { it.vpn }, { it.vpn }),
+    )
+    private val buttons = mutableListOf<LinearLayout>()
+    private val values = mutableListOf<TextView>()
+    private val chevrons = mutableListOf<TextView>()
+    private val detail = TextView(context).apply {
+        textSize = 16f; setTextColor(UiPalette(context).textPrimary); setPadding(dp(12), dp(8), dp(12), dp(10)); visibility = View.GONE
+    }
+    private val defaultNetwork = TextView(context).apply {
+        textSize = 15f; setTextColor(UiPalette(context).textSecondary); setPadding(dp(12), dp(8), dp(12), dp(6))
+    }
+    private var expandedIndex: Int? = null
+    private var lastStatus: PhoneNetworkStatus? = null
 
     init {
-        orientation = HORIZONTAL
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        orientation = VERTICAL
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        buildItems()
+        addView(detail)
+        addView(defaultNetwork)
+    }
+
+    private fun buildItems() {
+        if (resources.configuration.fontScale >= 1.3f) items.indices.forEach {
+            addView(createButton(it), LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(2), dp(2), dp(2), dp(2))
+            })
+        }
+        else items.indices.chunked(2).forEach { pair ->
+            addView(LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                pair.forEach { index ->
+                    addView(createButton(index), LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(dp(2), dp(2), dp(2), dp(2))
+                    })
+                }
+            })
+        }
+    }
+
+    private fun createButton(index: Int) = LinearLayout(context).apply {
+        orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true; minimumHeight = dp(48)
+        setPadding(dp(10), dp(6), dp(8), dp(6))
         background = GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
-            setColor(STRIP_BACKGROUND)
-            setStroke(dp(1), BORDER)
+            cornerRadius = dp(12).toFloat(); setColor(UiPalette(context).surface); setStroke(dp(1), UiPalette(context).border)
         }
-        setPadding(dp(4), dp(4), dp(4), dp(4))
-        addView(simBadge)
-        addSpacer()
-        addView(networkBadge)
-        addSpacer()
-        addView(cellularBadge)
-        addSpacer()
-        addView(wifiBadge)
-    }
-
-    fun render(simReady: Boolean, networkAvailable: Boolean, cellularDataEnabled: Boolean, wifiAvailable: Boolean) {
-        updateBadge(simBadge, simReady)
-        updateBadge(networkBadge, networkAvailable)
-        updateBadge(cellularBadge, cellularDataEnabled)
-        updateBadge(wifiBadge, wifiAvailable)
-        contentDescription = listOf(
-            badgeDescription(simBadge, simReady),
-            badgeDescription(networkBadge, networkAvailable),
-            badgeDescription(cellularBadge, cellularDataEnabled),
-            badgeDescription(wifiBadge, wifiAvailable),
-        ).joinToString(". ")
-    }
-
-    private fun createBadge(symbol: String, label: String): LinearLayout = LinearLayout(context).apply {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER
-        minimumHeight = dp(36)
-        setPadding(dp(6), dp(4), dp(6), dp(4))
-        layoutParams = LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        tag = label
+        addView(ImageView(context).apply {
+            setImageResource(items[index].icon); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(8) })
+        addView(LinearLayout(context).apply {
+            orientation = VERTICAL
+            addView(TextView(context).apply {
+                text = items[index].label; textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(UiPalette(context).textPrimary); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+            addView(TextView(context).apply {
+                textSize = 14f; setTextColor(UiPalette(context).textSecondary)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO; values += this
+            })
+        }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(TextView(context).apply {
-            text = symbol
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(TEXT)
+            text = "⌄"; textSize = 20f; setTextColor(UiPalette(context).textSecondary)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO; chevrons += this
         })
-        addView(TextView(context).apply {
-            text = " $label"
-            textSize = 11f
-            setTextColor(TEXT)
-        })
+        setOnClickListener { toggle(index) }
+        buttons += this
     }
 
-    private fun updateBadge(badge: LinearLayout, available: Boolean) {
-        badge.background = GradientDrawable().apply {
-            cornerRadius = dp(9).toFloat()
-            setColor(if (available) AVAILABLE_BACKGROUND else UNAVAILABLE_BACKGROUND)
+    fun render(status: PhoneNetworkStatus) {
+        if (status == lastStatus) return
+        items.forEachIndexed { index, item -> values[index].text = item.shortValue(status) }
+        defaultNetwork.text = "Sieć domyślna aplikacji: ${status.defaultNetwork}"
+        lastStatus = status
+        refreshExpanded(); refreshAccessibility()
+    }
+
+    private fun toggle(index: Int) {
+        expandedIndex = if (expandedIndex == index) null else index
+        refreshExpanded(); refreshAccessibility()
+    }
+
+    private fun refreshExpanded() {
+        val index = expandedIndex
+        if (index == null || lastStatus == null) detail.visibility = View.GONE else {
+            detail.text = "${items[index].label}: ${items[index].detailValue(lastStatus!!)}"
+            detail.visibility = View.VISIBLE
         }
-        repeat(badge.childCount) { index ->
-            (badge.getChildAt(index) as? TextView)?.setTextColor(if (available) AVAILABLE else UNAVAILABLE)
+        chevrons.forEachIndexed { itemIndex, view -> view.text = if (itemIndex == index) "⌃" else "⌄" }
+    }
+
+    private fun refreshAccessibility() {
+        val status = lastStatus ?: return
+        buttons.forEachIndexed { index, button ->
+            val state = if (expandedIndex == index) "rozwinięte" else "zwinięte"
+            button.contentDescription = "${items[index].label}: ${items[index].shortValue(status)}, $state"
+            if (Build.VERSION.SDK_INT >= 30) button.stateDescription = state
         }
-        badge.contentDescription = badgeDescription(badge, available)
     }
 
-    private fun badgeDescription(badge: LinearLayout, available: Boolean): String =
-        "${badge.tag}: ${if (available) "dostępne" else "niedostępne"}"
+    internal fun isExpanded(index: Int) = expandedIndex == index
+    internal fun detailText() = detail.text.toString()
+    internal fun isSingleColumn() = resources.configuration.fontScale >= 1.3f
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private fun addSpacer() {
-        addView(View(context).apply { layoutParams = LayoutParams(dp(2), 1) })
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private companion object {
-        const val AVAILABLE = 0xFF236B3A.toInt()
-        const val UNAVAILABLE = 0xFF66788A.toInt()
-        const val AVAILABLE_BACKGROUND = 0xFFE8F5EC.toInt()
-        const val UNAVAILABLE_BACKGROUND = 0xFFF0F3F6.toInt()
-        const val STRIP_BACKGROUND = 0xFFF8FAFC.toInt()
-        const val BORDER = 0xFFD7E1EE.toInt()
-        const val TEXT = 0xFF102A43.toInt()
+    companion object {
+        private fun wifiShort(value: String) = when {
+            value.substringBefore(" ·") == "wyłączone" -> "wyłączone"
+            value.substringBefore(" ·") == "nie ustalono" -> "nie ustalono"
+            "niepołączone" in value -> "niepołączone"
+            "połączone" in value -> "połączone"
+            else -> value.substringBefore(" ·")
+        }
     }
 }
