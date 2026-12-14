@@ -488,9 +488,11 @@ class MainActivity : ComponentActivity() {
         })
         if (active.tasks.isEmpty()) {
             runHomeView.taskListHost.addView(createBodyText(getString(R.string.run_no_planned_tasks)))
-        } else active.tasks.forEach { task ->
+        } else active.tasks.forEachIndexed { index, task ->
             runHomeView.taskListHost.addView(createCard {
-                addView(createCardTitle(task.step.title))
+                addView(createCardTitle(task.step.title).apply { ViewCompat.setAccessibilityHeading(this, true) })
+                addView(spaceVertical(dimen(4)))
+                addView(createBodyText(plannedStepSummary(index + 1, task.step.action)))
                 addView(spaceVertical(dimen(4)))
                 addView(createStatusText(when (task.status) {
                     ActiveTaskStatus.PENDING -> getString(R.string.task_pending)
@@ -525,6 +527,17 @@ class MainActivity : ComponentActivity() {
         runHomeView.manualSessionHost.visibility = View.GONE
         renderExecutionContext(currentTestType)
     }
+
+    private fun plannedStepSummary(position: Int, action: TestAction): String =
+        when (action) {
+            is TestAction.Voice -> getString(R.string.task_summary_voice, position, action.destination)
+            is TestAction.Sms -> getString(R.string.task_summary_sms, position, action.destination)
+            is TestAction.Data -> {
+                val host = Uri.parse(action.target).host?.takeIf { it.isNotBlank() }
+                    ?: getString(R.string.task_summary_unknown_host)
+                getString(R.string.task_summary_data, position, host)
+            }
+        }
 
     private fun openActiveTask(stepId: StepId, action: TestAction) {
         if (activeRunViewModel.executionInProgress()) {

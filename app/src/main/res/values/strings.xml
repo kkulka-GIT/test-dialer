@@ -28,6 +28,10 @@
     <string name="run_active_status">Stan: aktywny</string>
     <string name="run_complete">Zakończ Run</string>
     <string name="run_no_planned_tasks">Brak zaplanowanych Tasków. Dodaj ręczny test Voice, SMS lub Data.</string>
+    <string name="task_summary_voice">Krok %1$d · Połączenie · Numer %2$s</string>
+    <string name="task_summary_sms">Krok %1$d · SMS · Odbiorca %2$s</string>
+    <string name="task_summary_data">Krok %1$d · Dane · %2$s</string>
+    <string name="task_summary_unknown_host">Nieznany serwer</string>
     <string name="task_pending">Niewykonany</string>
     <string name="task_done">Wykonany</string>
     <string name="task_skipped">Pominięty</string>
