@@ -2,7 +2,7 @@ name: Test Dialer combined emulator checks
 
 on:
   push:
-    branches: [main, release/main-candidate-20261214, test/combined-session-rotation, ux/scenario-step-list, test/scenario-step-list-large-font]
+    branches: [main, ux/saved-scenario-step-preview, release/main-candidate-20261214, test/combined-session-rotation, ux/scenario-step-list, test/scenario-step-list-large-font]
   workflow_dispatch:
 
 permissions:
