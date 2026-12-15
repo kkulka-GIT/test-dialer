@@ -27,10 +27,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Build debug APK and verify existing UI regressions
+      - name: Build debug APK
+        id: build_debug
         run: |
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
-          ./gradlew --no-daemon --console=plain assembleDebug testDebugUnitTest --tests '*RunNameDraftLifecycleTest' --tests '*ReportWorkflowUiTest' --tests '*MainActivitySmokeTest' --tests '*RunCompletionUiTest'
+          ./gradlew --no-daemon --console=plain assembleDebug
       - name: Start an isolated Android emulator
         shell: bash
         run: |
@@ -189,6 +190,9 @@ jobs:
           adb -s emulator-5554 shell settings get system font_scale | tr -d '\r' | grep -Fx 1.5
           adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
           TEST_DIALER_LARGE_FONT=1 python3 scripts/test_saved_plan_emulator.py
+      - name: Run existing UI unit regressions separately
+        if: ${{ !cancelled() && steps.build_debug.outcome == 'success' }}
+        run: ./gradlew --no-daemon --console=plain testDebugUnitTest --tests '*RunNameDraftLifecycleTest' --tests '*ReportWorkflowUiTest' --tests '*MainActivitySmokeTest' --tests '*RunCompletionUiTest'
       - name: Save synthetic test diagnostics
         if: always()
         shell: bash
