@@ -949,14 +949,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun plannedStepSummary(position: Int, task: ActiveTask): String =
-        when (val action = task.step.action) {
+        stepParameterSummary(position, task.step.action, task.requestedBytes)
+
+    private fun stepParameterSummary(position: Int, action: TestAction, bytes: Long?): String =
+        when (action) {
             is TestAction.Voice -> getString(R.string.task_summary_voice, position, action.destination)
             is TestAction.Sms -> getString(R.string.task_summary_sms, position, action.destination)
             is TestAction.Data -> {
                 // Show the host, not URL paths or query parameters that may contain test tokens.
                 val host = Uri.parse(action.target).host?.takeIf { it.isNotBlank() }
                     ?: getString(R.string.task_summary_unknown_host)
-                val bytes = task.requestedBytes
                 val volume = when {
                     bytes == null -> getString(R.string.task_summary_volume_in_form)
                     bytes % 1_000_000_000L == 0L -> getString(R.string.task_summary_volume_gb, bytes / 1_000_000_000L)
@@ -1869,9 +1871,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showRepeatPlanPreview(plan: com.example.testdialer.active.LocalScenario) {
-        val summary = plan.steps.joinToString("\n") { step -> step.title + if (step.action is TestAction.Data) {
-            plan.dataAmounts[step.id]?.let { " · $it B" } ?: " · ilość do podania"
-        } else "" }
+        val summary = plan.steps.mapIndexed { index, step ->
+            val detail = stepParameterSummary(index + 1, step.action, plan.dataAmounts[step.id])
+            "${step.title}\n$detail"
+        }.joinToString("\n\n")
         sessionRepeatDialog = AlertDialog.Builder(this).setTitle("Plan powtórki")
             .setMessage("${plan.name}\n\n$summary\n\nNowa sesja zachowa parametry zapisanych zdarzeń. Wyniki, oceny i notatki pozostają w poprzedniej sesji. Każdą usługę uruchamiasz osobno z formularza.")
             .setPositiveButton("Przygotuj nową sesję") { _, _ ->
