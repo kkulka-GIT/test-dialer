@@ -2,7 +2,7 @@ name: Test Dialer combined emulator checks
 
 on:
   push:
-    branches: [main, ux/saved-scenario-step-preview, release/main-candidate-20261214, test/combined-session-rotation, ux/scenario-step-list, test/scenario-step-list-large-font]
+    branches: [main, ux/saved-scenario-step-preview, test/long-scenario-preview-font, release/main-candidate-20261214, test/combined-session-rotation, ux/scenario-step-list, test/scenario-step-list-large-font]
   workflow_dispatch:
 
 permissions:
@@ -179,7 +179,7 @@ jobs:
           print('PASS: visible focused draft, open keyboard, continued editing and text retained in both orientations')
           PY
       - name: Verify the saved plan with enlarged system text
-        if: github.ref_name == 'test/scenario-step-list-large-font'
+        if: github.ref_name == 'test/scenario-step-list-large-font' || github.ref_name == 'test/long-scenario-preview-font'
         shell: bash
         run: |
           set -euo pipefail
@@ -189,7 +189,11 @@ jobs:
           adb -s emulator-5554 shell settings put system font_scale 1.5
           adb -s emulator-5554 shell settings get system font_scale | tr -d '\r' | grep -Fx 1.5
           adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
-          TEST_DIALER_LARGE_FONT=1 python3 scripts/test_saved_plan_emulator.py
+          if [[ "$GITHUB_REF_NAME" == "test/long-scenario-preview-font" ]]; then
+            TEST_DIALER_LONG_PREVIEW=1 python3 scripts/test_saved_plan_emulator.py
+          else
+            TEST_DIALER_LARGE_FONT=1 python3 scripts/test_saved_plan_emulator.py
+          fi
       - name: Run existing UI unit regressions separately
         if: ${{ !cancelled() && steps.build_debug.outcome == 'success' }}
         run: ./gradlew --no-daemon --console=plain testDebugUnitTest --tests '*RunNameDraftLifecycleTest' --tests '*ReportWorkflowUiTest' --tests '*MainActivitySmokeTest' --tests '*RunCompletionUiTest'
