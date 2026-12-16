@@ -1,0 +1,254 @@
+name: Offline data scenario tutorial
+on:
+  push:
+    branches: [test/data-walkthrough-20261216]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    steps:
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install an offline data source and remove Internet permission in this disposable checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          """Install a deterministic data source in the disposable debug checkout only."""
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          path = Path("app/src/main/AndroidManifest.xml")
+          doc=ET.parse(path)
+          root=doc.getroot()
+          for item in root.findall("uses-permission"):
+              if item.get("{http://schemas.android.com/apk/res/android}name")=="android.permission.INTERNET":
+                  root.remove(item)
+          ET.register_namespace("android","http://schemas.android.com/apk/res/android")
+          doc.write(path,encoding="utf-8",xml_declaration=True)
+          assert "android.permission.INTERNET" not in path.read_text()
+          vm = next(Path("app/src/main/java").rglob("CellularDataViewModel.kt"))
+          s=vm.read_text()
+          assert s.count("val gateway = AndroidCellularDownloadGateway(connectivityManager)")==1
+          vm.write_text(s.replace("val gateway = AndroidCellularDownloadGateway(connectivityManager)",
+                                  "val gateway = OfflineExample()"))
+          (vm.parent / "OfflineExample.kt").write_text("""package com.example.testdialer.data
+
+          import com.example.testdialer.domain.execution.SystemTimeProvider
+
+          internal class OfflineExample : CellularDownloadGateway {
+              override fun prepare(rawUrl: String) =
+                  PreparedCellularDownload(SafeDownloadUrlValidator.requireValid(rawUrl))
+              override fun execute(prepared: PreparedCellularDownload, cancellation: DownloadCancellation): DownloadResult =
+                  error("Use the 1 MB demo")
+              override fun executeVolume(prepared: PreparedCellularDownload, cancellation: DownloadCancellation,
+                                         targetBytes: Long, onProgress: (Long, Long) -> Unit): DownloadResult {
+                  require(targetBytes == 1_000_000L)
+                  val start = SystemTimeProvider.capture()
+                  for (i in 1..40) {
+                      Thread.sleep(265)
+                      check(!cancellation.isCancelled())
+                      onProgress(i * 25_000L, i * 265L)
+                  }
+                  return DownloadResult(DownloadStatus.COMPLETED, DownloadResultCode.COMPLETED,
+                      start, SystemTimeProvider.capture(), targetBytes, 206)
+              }
+          }
+          """)
+          PY
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+          sed -i 's|mavenCentral()|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }|g' settings.gradle.kts
+          if ! ./gradlew --no-daemon --console=plain assembleDebug; then
+            git restore settings.gradle.kts
+            ./gradlew --no-daemon --console=plain assembleDebug
+          fi
+      - name: Start an isolated Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager emulator "$image"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/test-dialer-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --name test_dialer_ci --package "$image" --path "$ANDROID_AVD_HOME/test_dialer_ci.avd" --force <<< "no"
+          if [[ ! -s "$ANDROID_AVD_HOME/test_dialer_ci.ini" ]]; then
+            printf "avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n" "$ANDROID_AVD_HOME/test_dialer_ci.avd" > "$ANDROID_AVD_HOME/test_dialer_ci.ini"
+          fi
+          test -s "$ANDROID_AVD_HOME/test_dialer_ci.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx test_dialer_ci
+          nohup "$ANDROID_HOME/emulator/emulator" -avd test_dialer_ci -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 < /dev/null &
+          emu_pid=$!
+          deadline=$((SECONDS + 240))
+          until adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -qx 1; do
+            if ! kill -0 "$emu_pid" 2>/dev/null || (( SECONDS >= deadline )); then
+              tail -100 "$RUNNER_TEMP/emulator.log"
+              exit 1
+            fi
+            sleep 2
+          done
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm dismiss-keyguard
+          adb -s emulator-5554 shell settings put system system_locales pl-PL
+          adb -s emulator-5554 shell wm size 1080x2112
+          adb -s emulator-5554 shell wm density 420
+          adb -s emulator-5554 shell settings put system font_scale 1.0
+          adb -s emulator-5554 shell svc wifi disable
+          sleep 3
+      - name: Record the emulator walkthrough and check the final status
+        run: |
+          python3 - <<'PY'
+          """One-megabyte data scenario, exclusively in a fresh emulator with a fake gateway."""
+          import json
+          from pathlib import Path
+          import re
+          import subprocess as sp
+          import time
+          from xml.etree import ElementTree
+
+          ADB = ["adb", "-s", "emulator-5554"]
+          PKG = "com.example.testdialer.dev"
+          OUT = Path("demo")
+          OUT.mkdir(exist_ok=True)
+          events = []
+          start = time.monotonic()
+
+
+          def adb(*args, check=True):
+              return sp.run([*ADB, *args], capture_output=True, timeout=30, check=check, text=True).stdout.strip()
+
+
+          def mark(kind, **kwargs):
+              event = dict(at=round(time.monotonic()-start, 3), kind=kind, **kwargs)
+              events.append(event)
+              print(event, flush=True)
+              (OUT / "marks.json").write_text(json.dumps(events, ensure_ascii=False, indent=1))
+
+
+          def shot(key):
+              with (OUT / (key+".png")).open("wb") as stream:
+                  sp.run([*ADB, "exec-out", "screencap", "-p"], stdout=stream, timeout=12, check=True)
+              mark("frame", name=key)
+
+
+          def tree():
+              f = "/sdcard/demo.xml"
+              adb("shell", "uiautomator", "dump", f)
+              root = ElementTree.fromstring(adb("exec-out", "cat", f))
+              return [n.attrib for n in root.iter("node") if n.get("package")==PKG]
+
+
+          def box(node):
+              return [int(a) for a in re.findall(r"\d+", node["bounds"])]
+
+
+          def seek(key, label, direction=0, press=True):
+              for attempt in range(10):
+                  time.sleep(0.35)
+                  try:
+                      ns=tree()
+                  except (ElementTree.ParseError, sp.SubprocessError):
+                      continue
+                  def match(n):
+                      return any(label.casefold() == n.get(k,'').casefold() for k in ("text","content-desc"))
+                  ns_match = [n for n in ns if match(n) and n.get("enabled")=="true"]
+                  if ns_match:
+                      target=ns_match[-1]
+                      x,y,r,b=box(target)
+                      if r>x and b-y>66:
+                          (OUT/(key+".json")).write_text(json.dumps(ns, ensure_ascii=False))
+                          shot(key)
+                          if press:
+                              mark("tap", name=key, bounds=box(target))
+                              adb("shell", "input","tap",str((x+r)//2),str((y+b)//2))
+                          return ns
+                  if not ns:
+                      continue
+                  if direction and attempt>=1:
+                      scrolls=[n for n in ns if n["scrollable"]=="true"]
+                      if not scrolls:
+                          continue
+                      x,y,r,b=max(map(box,scrolls),key=lambda q:q[3]-q[1])
+                      sy,ey=(int(y+(b-y)*k) for k in (0.78,0.31))
+                      if direction<0:
+                          sy,ey=ey,sy
+                      mark("scroll", name=key, move=[(x+r)//2,sy,(x+r)//2,ey])
+                      adb("shell","input","swipe",str((x+r)//2),str(sy),str((x+r)//2),str(ey),"585")
+              raise AssertionError((key, label, [n.get("text") for n in tree() if n.get("text")]))
+
+
+          def main():
+              assert adb("shell","getprop","ro.kernel.qemu")=="1"
+              assert "Success" in adb("install","app/build/outputs/apk/debug/app-debug.apk")
+              package_info=adb("shell","dumpsys","package",PKG)
+              assert "android.permission.INTERNET" not in package_info
+              adb("shell","am","start","-W","-n",PKG+"/com.example.testdialer.MainActivity")
+              time.sleep(1.7)
+              mark("start")
+              recorder=sp.Popen([*ADB, "shell","screenrecord","--bit-rate","9200000","--time-limit","160","/sdcard/demo.mp4"])
+              try:
+                  time.sleep(1.5)
+                  seek("01-home","Operacje")
+                  seek("02-choice","Wybierz scenariusz",1)
+                  seek("03-quota","Test transmisji danych")
+                  seek("04-prepare","Przygotuj sesję")
+                  seek("05-active","Test transmisji danych",0,False)
+                  seek("06-open","Otwórz test: Transmisja danych",1)
+                  seek("07-volume","Szybki wybór ilości danych",1)
+                  seek("08-mb","1 MB",1)
+                  seek("09-start","Uruchom pobieranie",1)
+                  ns=seek("10-confirm","Rozpocznij transfer",press=False)
+                  assert any("Limit: 1 MB" in n.get("text","") for n in ns)
+                  target=next(n for n in ns if n.get("text")=="Rozpocznij transfer")
+                  x,y,r,b=box(target)
+                  mark("tap",name="10-confirm",bounds=box(target))
+                  adb("shell","input","tap",str((x+r)//2),str((y+b)//2))
+                  t=time.monotonic()
+                  for i in range(15):
+                      time.sleep(max(0,t+0.65*(i+1)-time.monotonic()))
+                      shot("11-progress-%02d"%i)
+                  time.sleep(max(0,t+11.8-time.monotonic()))
+                  result=seek("12-result","Test Data zapisany",-1,False)
+                  assert any("COMPLETED" in n.get("text","") and "1000000" in n["text"] for n in result)
+                  seek("13-back","Wróć do sesji i listy testów",-1)
+                  seek("14-finish","Zakończ sesję",1)
+                  seek("15-saved","Zobacz w Rejestrze",1)
+                  seek("16-details","Status sesji: zakończona",1,False)
+                  seek("17-total","Notatka testera",1,False)
+                  seek("18-event","zdarzenie 1",1,False)
+                  time.sleep(1)
+                  print("PASS: simulated 1 MB, saved result and completed session in the register",flush=True)
+              finally:
+                  shot("last")
+                  if recorder.poll() is None:
+                      adb("shell","pkill","-2","-x","screenrecord",check=False)
+                      try:
+                          recorder.wait(timeout=10)
+                      except sp.TimeoutExpired:
+                          recorder.terminate()
+                  adb("pull","/sdcard/demo.mp4","demo/live.mp4",check=False)
+                  (OUT/"last.json").write_text(json.dumps(tree(),ensure_ascii=False))
+
+
+          if __name__=="__main__":
+              main()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-data-scenario
+          retention-days: 2
+          path: demo/
+          if-no-files-found: ignore
