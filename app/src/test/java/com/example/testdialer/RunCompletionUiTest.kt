@@ -1,16 +1,19 @@
 package com.example.testdialer
 
 import android.app.AlertDialog
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.TextView
 import com.example.testdialer.active.ActiveRunViewModel
 import com.example.testdialer.domain.TestRunStatus
 import com.example.testdialer.domain.execution.TimelineEntryKind
+import com.example.testdialer.register.RegisterViewModel
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -153,6 +156,7 @@ class RunCompletionUiTest {
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
         assertEquals(before, model.state.value!!.active)
         assertFalse(model.state.value!!.busy)
+        assertNull(model.state.value!!.savedRun)
         assertNull(Shadows.shadowOf(activity).nextStartedActivity)
 
         button(activity, activity.getString(R.string.run_complete)).performClick()
@@ -165,6 +169,7 @@ class RunCompletionUiTest {
             }.get()
         } finally { worker.shutdownNow() }
         assertEquals(TestRunStatus.COMPLETED, stored.run.status)
+        assertEquals(stored.run.id, model.state.value!!.savedRun?.id)
         assertEquals(before.stored.run.events, stored.run.events)
         assertEquals(before.stored.run.timeline, stored.run.timeline.dropLast(1))
         assertEquals(TimelineEntryKind.RUN_COMPLETED, stored.run.timeline.last().kind)
@@ -183,6 +188,60 @@ class RunCompletionUiTest {
         await { model.state.value?.active == null && model.state.value?.busy == false }
         assertSame(previousDialog, ShadowAlertDialog.getLatestAlertDialog())
         assertNull(Shadows.shadowOf(activity).nextStartedActivity)
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun `after rotation the saved link targets the correct duplicate name despite search and Back restores it`() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        val model = model(activity)
+        val name = "Próba kontrolna"
+        val query = "ukryj-wszystkie"
+        fun input(screen: MainActivity, hint: String) = views(screen.findViewById(android.R.id.content))
+            .filterIsInstance<EditText>().first { it.hint?.toString() == hint }
+        fun finishNamedRun(): com.example.testdialer.domain.RunId {
+            input(activity, activity.getString(R.string.run_name_hint)).setText(name)
+            button(activity, activity.getString(R.string.run_start_empty)).performClick()
+            await { model.state.value?.active != null && model.state.value?.busy == false }
+            assertNull(model.state.value!!.savedRun)
+            val id = model.state.value!!.active!!.stored.run.id
+            button(activity, activity.getString(R.string.run_complete)).performClick()
+            await { model.state.value?.savedRun?.id == id }
+            return id
+        }
+        val first = finishNamedRun()
+        button(activity, activity.getString(R.string.nav_register)).performClick()
+        input(activity, "Szukaj nazwy sesji lub ID").setText(query)
+        button(activity, activity.getString(R.string.nav_operations)).performClick()
+        val second = finishNamedRun()
+        assertNotEquals(first, second)
+        controller.configurationChange(Configuration(activity.resources.configuration).apply {
+            orientation = Configuration.ORIENTATION_LANDSCAPE
+        })
+        // Attach the recreated activity window before checking actual button visibility.
+        controller.visible()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        val rotated = controller.get()
+        assertTrue(rotated.findViewById<View>(android.R.id.content).isShown)
+        val link = button(rotated, rotated.getString(R.string.run_saved_open))
+        assertTrue(link.isShown)
+        assertTrue(link.isEnabled)
+        assertEquals(rotated.getString(R.string.run_saved_open_accessibility, name), link.contentDescription)
+        link.performClick()
+        val register = androidx.lifecycle.ViewModelProvider(rotated)[RegisterViewModel::class.java]
+        await { register.state.value?.selectedRun?.run?.id == second }
+        assertEquals(TestRunStatus.COMPLETED, register.state.value!!.selectedRun!!.run.status)
+        assertTrue(button(rotated, rotated.getString(R.string.register_back_to_runs)).isShown)
+        rotated.onBackPressedDispatcher.onBackPressed()
+        await { register.state.value?.selectedRun == null && register.state.value?.busy == false }
+        val search = input(rotated, "Szukaj nazwy sesji lub ID")
+        assertTrue(search.isShown)
+        assertEquals(query, search.text.toString())
+        val visible = views(rotated.findViewById(android.R.id.content)).filterIsInstance<TextView>()
+            .filter { it.isShown }.map { it.text.toString() }.toList()
+        assertTrue(rotated.getString(R.string.register_no_matches_title) in visible)
+        assertFalse(rotated.getString(R.string.register_runs_empty_title) in visible)
+        assertNull(Shadows.shadowOf(rotated).nextStartedActivity)
         controller.pause().stop().destroy()
     }
 

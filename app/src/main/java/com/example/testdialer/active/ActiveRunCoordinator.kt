@@ -70,7 +70,7 @@ class ActiveRunCoordinator(private val repository: TestRunRepository) {
     fun executionInProgress(): Boolean = activeExecution != null
 
     fun startEmpty(name: String): ActiveRun = start(
-        name = name.trim().ifBlank { "Pusty Run" },
+        name = name.trim().ifBlank { "Pusta sesja" },
         plannedSteps = emptyList(),
     )
 
@@ -161,13 +161,20 @@ class ActiveRunCoordinator(private val repository: TestRunRepository) {
     fun complete(): StoredTestRun {
         val current = requireNotNull(session) { "Brak aktywnego Run" }
         check(activeExecution == null) { "Trwający test musi zostać zakończony przed zakończeniem Runu" }
+        val candidate = current.recorder.completionSnapshot()
         return try {
-            current.recorder.complete()
-            repository.saveSnapshot(current.scenario, current.recorder.snapshot(), current.revision)
+            repository.saveSnapshot(current.scenario, candidate, current.revision)
                 .also { session = null }
-        } catch (error: Throwable) {
+        } catch (failure: Exception) {
+            // Keep this in-process session only when the last confirmed state is intact.
+            // Never reopen a stale revision or repeat a test to recover a failed save.
+            val previous = StoredTestRun(current.scenario, current.recorder.snapshot(), current.revision)
+            val persisted = try { repository.get(candidate.id) } catch (_: Exception) { null }
+            if (persisted == previous) {
+                throw IllegalStateException("Sesja nadal trwa. Wybierz ponownie „Zakończ sesję”.", failure)
+            }
             session = null
-            throw error
+            throw IllegalStateException("Sprawdź ostatni zapis sesji w Rejestrze.", failure)
         }
     }
 
