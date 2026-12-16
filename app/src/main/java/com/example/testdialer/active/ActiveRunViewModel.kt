@@ -8,6 +8,7 @@ import com.example.testdialer.domain.CorrelationMetadata
 import com.example.testdialer.domain.Observation
 import com.example.testdialer.domain.ObservationSource
 import com.example.testdialer.domain.ObservationStatus
+import com.example.testdialer.domain.RunId
 import com.example.testdialer.domain.StepId
 import com.example.testdialer.domain.ServiceType
 import com.example.testdialer.domain.TestAction
@@ -17,12 +18,15 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.Collections
 
+data class SavedRunLink(val id: RunId, val name: String)
+
 data class ActiveRunUiState(
     val busy: Boolean = false,
     val executionInProgress: Boolean = false,
     val active: ActiveRun? = null,
     val message: String? = null,
     val error: String? = null,
+    val savedRun: SavedRunLink? = null,
 )
 
 class ActiveRunViewModel(
@@ -49,15 +53,15 @@ class ActiveRunViewModel(
 
     fun startEmpty(name: String) {
         if (coordinator.executionInProgress()) return
-        submit("Nie udało się rozpocząć Runu") {
-            copy(active = coordinator.startEmpty(name), message = "Run rozpoczęty")
+        submit("Nie udało się rozpocząć sesji") {
+            copy(active = coordinator.startEmpty(name), savedRun = null, message = "Rozpoczęto sesję")
         }
     }
 
     fun startScenario(scenario: LocalScenario) {
         if (coordinator.executionInProgress()) return
-        submit("Nie udało się rozpocząć Scenario") {
-            copy(active = coordinator.startScenario(scenario), message = "Scenario rozpoczęte")
+        submit("Nie udało się rozpocząć scenariusza") {
+            copy(active = coordinator.startScenario(scenario), savedRun = null, message = "Rozpoczęto scenariusz")
         }
     }
 
@@ -102,9 +106,10 @@ class ActiveRunViewModel(
 
     fun complete() {
         if (coordinator.executionInProgress()) return
-        submit("Nie udało się zakończyć Runu") {
-            coordinator.complete()
-            copy(active = null, message = "Run zakończony")
+        submit("Nie udało się zapisać zakończenia sesji") {
+            // Only a successful repository write can produce the shortcut.
+            val stored = coordinator.complete()
+            copy(active = null, savedRun = SavedRunLink(stored.run.id, stored.scenario.name), message = null)
         }
     }
 

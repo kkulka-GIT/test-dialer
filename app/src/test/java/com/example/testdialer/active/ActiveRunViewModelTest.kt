@@ -23,6 +23,30 @@ class ActiveRunViewModelTest {
     @get:Rule val instant = InstantTaskExecutorRule()
 
     @Test
+    fun `only a committed completion offers its own link and a new session clears it`() {
+        val repository = MemoryRepository()
+        val executor = QueuedExecutorService()
+        val model = ActiveRunViewModel(ActiveRunCoordinator(repository), executor)
+        model.startEmpty("Kontrola")
+        executor.runNext()
+        val id = model.state.value!!.active!!.stored.run.id
+        model.complete()
+        assertEquals(null, model.state.value!!.savedRun)
+        executor.runNext()
+        assertEquals(SavedRunLink(id, "Kontrola"), model.state.value!!.savedRun)
+
+        model.startScenario(LocalScenarioCatalog.smoke)
+        executor.runNext()
+        assertEquals(null, model.state.value!!.savedRun)
+        repository.failNext = true
+        model.complete()
+        executor.runNext()
+        assertTrue(model.state.value!!.error!!.contains("simulated save failure"))
+        assertEquals(null, model.state.value!!.savedRun)
+        assertEquals(null, model.state.value!!.message)
+    }
+
+    @Test
     fun `active execution blocks Run mutations and result remains attached to original Task`() {
         val repository = MemoryRepository()
         val coordinator = ActiveRunCoordinator(repository)

@@ -18,6 +18,7 @@ data class RegisterUiState(
     val selectedRun: StoredTestRun? = null,
     val selectedEventId: EventId? = null,
     val error: String? = null,
+    val openingRunId: RunId? = null,
 )
 
 /** Read-only navigation state for the unified Room-backed Run/Event register. */
@@ -46,7 +47,11 @@ class RegisterViewModel(
      */
     fun load() = enqueue(Request.Refresh)
 
-    fun selectRun(runId: RunId) = enqueue(Request.SelectRun(runId))
+    // A caller switching sections needs the new selection before postValue reaches the UI.
+    fun selectRun(runId: RunId): RegisterUiState {
+        enqueue(Request.SelectRun(runId))
+        return synchronized(lock) { currentState }
+    }
 
     fun selectEvent(eventId: EventId) {
         synchronized(lock) {
@@ -70,6 +75,7 @@ class RegisterViewModel(
             publishLocked(currentState.copy(
                 selectedRun = null,
                 selectedEventId = null,
+                openingRunId = null,
                 error = null,
             ))
         }
@@ -83,7 +89,14 @@ class RegisterViewModel(
                 // the same burst are coalesced into that pending request.
                 false
             } else {
-                if (request is Request.SelectRun) navigationRevision += 1
+                if (request is Request.SelectRun) {
+                    navigationRevision += 1
+                    pendingRequests.removeAll { it is Request.SelectRun }
+                    publishLocked(currentState.copy(
+                        selectedRun = null, selectedEventId = null,
+                        openingRunId = request.runId, busy = true, error = null,
+                    ))
+                }
                 pendingRequests.addLast(request)
                 !requestInFlight
             }
@@ -112,8 +125,10 @@ class RegisterViewModel(
                         )
                     }
                     is Request.SelectRun -> work.second.copy(
-                        selectedRun = repository.get(request.runId),
+                        selectedRun = repository.get(request.runId)
+                            ?: error("Nie znaleziono zapisanej sesji"),
                         selectedEventId = null,
+                        openingRunId = null,
                     )
                 }
             }
@@ -146,6 +161,7 @@ class RegisterViewModel(
                         onFailure = { failure ->
                             currentState.copy(
                                 busy = false,
+                                openingRunId = if (work.first is Request.SelectRun) null else currentState.openingRunId,
                                 error = errorMessage(work.first, failure),
                             )
                         },
@@ -162,7 +178,7 @@ class RegisterViewModel(
     private fun errorMessage(request: Request, failure: Throwable): String {
         val prefix = when (request) {
             Request.Refresh -> "Nie udało się wczytać Rejestru"
-            is Request.SelectRun -> "Nie udało się wczytać szczegółów Runu"
+            is Request.SelectRun -> "Nie udało się wczytać szczegółów sesji"
         }
         return "$prefix: ${failure.message ?: failure.javaClass.simpleName}"
     }

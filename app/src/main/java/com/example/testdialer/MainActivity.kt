@@ -449,10 +449,17 @@ class MainActivity : ComponentActivity() {
             if (state.error != null) activeRunViewModel.cancelExecution(ServiceType.DATA)
         }
         activeRunViewModel.state.observe(this) { state ->
+            val justSaved = state.savedRun?.takeIf { it.id == activeRunState.active?.stored?.run?.id }
             if (activeRunState.active != null && state.active == null) executionFocused = false
             if (activeRunState.active == null && state.active != null) clearRunNameDraft()
             activeRunState = state
             renderActiveRun()
+            if (justSaved != null && currentSection == AppSection.TEST) {
+                runHomeView.announceForAccessibility(getString(R.string.run_saved_announcement, justSaved.name))
+                runHomeView.runHost.getChildAt(0)?.doOnNextLayout { card ->
+                    if (card.isShown) card.requestRectangleOnScreen(Rect(0, 0, card.width, card.height), true)
+                }
+            }
             if (state.active != null && !state.busy) {
                 pendingTemplateId?.let { id ->
                     pendingTemplateId = null
@@ -483,7 +490,8 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) {
             if (currentSection == AppSection.REGISTER && registerState.selectedEventId != null) {
                 registerViewModel.clearEvent()
-            } else if (currentSection == AppSection.REGISTER && registerState.selectedRun != null) {
+            } else if (currentSection == AppSection.REGISTER &&
+                (registerState.selectedRun != null || registerState.openingRunId != null)) {
                 registerViewModel.clearRun()
             } else if (currentSection == AppSection.TEST && executionFocused) {
                 requestExecutionFocusExit()
@@ -821,6 +829,23 @@ class MainActivity : ComponentActivity() {
         if (active == null) {
             runHomeView.showExecutionOnly(false, false)
             runHomeView.executionContextHost.removeAllViews()
+            state.savedRun?.let { saved ->
+                runHomeView.runHost.addView(createCard {
+                    addView(createCardTitle(getString(R.string.run_saved_title, saved.name)).apply {
+                        ViewCompat.setAccessibilityHeading(this, true)
+                    })
+                    addView(spaceVertical(dimen(8)))
+                    addView(reportButton(getString(R.string.run_saved_open)) {
+                        registerState = registerViewModel.selectRun(saved.id)
+                        showSection(AppSection.REGISTER)
+                        registerSection.scrollTo(0, 0)
+                    }.apply {
+                        isEnabled = !state.busy
+                        contentDescription = getString(R.string.run_saved_open_accessibility, saved.name)
+                    })
+                })
+                runHomeView.runHost.addView(spaceVertical(dimen(12)))
+            }
             runHomeView.runHost.addView(createCard {
                 addView(createCardTitle(getString(R.string.run_empty_title)).apply {
                     ViewCompat.setAccessibilityHeading(this, true)
@@ -1344,8 +1369,13 @@ class MainActivity : ComponentActivity() {
                 registerFilter.days?.let { if (it == 1) "Dzisiaj" else "$it dni" })
             registerFilterLabel.text = if (filters.isEmpty()) "Filtry: wszystkie sesje" else "Filtry: ${filters.joinToString(" · ")}"
         }
-        registerFiltersHost.visibility = if (registerState.selectedRun == null) View.VISIBLE else View.GONE
+        val showingList = registerState.selectedRun == null && registerState.openingRunId == null
+        registerFiltersHost.visibility = if (showingList) View.VISIBLE else View.GONE
         registerListHost.removeAllViews()
+        if (registerState.openingRunId != null) {
+            registerListHost.addView(createBodyText(getString(R.string.register_loading)))
+            return
+        }
         registerState.selectedRun?.let { selected ->
             if (registerState.selectedEventId != null) {
                 selected.run.events.singleOrNull { it.id == registerState.selectedEventId }
@@ -1381,12 +1411,16 @@ class MainActivity : ComponentActivity() {
         registerPage = registerPage.coerceIn(0, pageCount - 1)
         registerListHost.addView(createStatusText("Znaleziono sesji: ${summaries.size} / ${registerState.runs.size}"))
         if (pageCount > 1) registerListHost.addView(createRegisterPager(pageCount))
-        if (summaries.isEmpty()) {
+        val empty = registerState.runs.isEmpty()
+        val awaitingList = empty && (registerState.busy || registerState.error != null)
+        if (summaries.isEmpty() && !awaitingList) {
             registerListHost.addView(spaceVertical(dimen(12)))
             registerListHost.addView(createCard {
-                addView(createCardTitle(getString(R.string.register_runs_empty_title)))
+                addView(createCardTitle(getString(if (empty) R.string.register_runs_empty_title
+                    else R.string.register_no_matches_title)))
                 addView(spaceVertical(dimen(8)))
-                addView(createBodyText(if (registerState.runs.isEmpty()) getString(R.string.register_runs_empty_body) else "Brak sesji pasujących do filtrów. Zmień wyszukiwanie lub wyczyść filtry."))
+                addView(createBodyText(getString(if (empty) R.string.register_runs_empty_body
+                    else R.string.register_no_matches_body)))
             })
         } else {
             summaries.drop(registerPage * registerPageSize).take(registerPageSize).forEach { summary ->

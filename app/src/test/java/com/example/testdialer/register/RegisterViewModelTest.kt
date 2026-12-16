@@ -27,6 +27,39 @@ class RegisterViewModelTest {
     val instantTaskExecutorRule = InstantTaskExecutorRule()
 
     @Test
+    fun `opening another run hides the previous event and Back cancels the queued selection`() {
+        val executor = QueueExecutorService()
+        val model = RegisterViewModel(FakeRepository(), executor)
+        model.selectRun(RunId("run-1"))
+        executor.runNext()
+        model.selectEvent(EventId("event-1"))
+        model.load()
+        val opening = model.selectRun(RunId("run-2"))
+        assertEquals(RunId("run-2"), opening.openingRunId)
+        assertNull(opening.selectedRun)
+        assertNull(opening.selectedEventId)
+        model.clearRun()
+        executor.runNext()
+        assertEquals(0, executor.size())
+        assertNull(model.state.value!!.openingRunId)
+        assertNull(model.state.value!!.selectedRun)
+        assertNull(model.state.value!!.error)
+    }
+
+    @Test
+    fun `a missing target shows an error instead of reopening the previous run`() {
+        val executor = QueueExecutorService()
+        val model = RegisterViewModel(FakeRepository(), executor)
+        model.selectRun(RunId("run-1"))
+        executor.runNext()
+        model.selectRun(RunId("missing"))
+        executor.runNext()
+        assertNull(model.state.value!!.openingRunId)
+        assertNull(model.state.value!!.selectedRun)
+        assertTrue(model.state.value!!.error!!.contains("Nie znaleziono zapisanej sesji"))
+    }
+
+    @Test
     fun `loads run list and navigates from run to event detail`() {
         val repository = FakeRepository()
         val executor = QueueExecutorService()

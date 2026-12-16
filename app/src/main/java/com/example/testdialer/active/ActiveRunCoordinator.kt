@@ -70,7 +70,7 @@ class ActiveRunCoordinator(private val repository: TestRunRepository) {
     fun executionInProgress(): Boolean = activeExecution != null
 
     fun startEmpty(name: String): ActiveRun = start(
-        name = name.trim().ifBlank { "Pusty Run" },
+        name = name.trim().ifBlank { "Pusta sesja" },
         plannedSteps = emptyList(),
     )
 
