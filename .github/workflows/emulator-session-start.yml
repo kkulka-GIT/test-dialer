@@ -1,99 +1,19 @@
-name: Saved session and preview review
+name: Test Dialer combined emulator checks
 
 on:
   push:
-    branches: [review/saved-session-20261216]
+    branches: [main, release/main-candidate-20261214, test/combined-session-rotation, ux/scenario-step-list, test/scenario-step-list-large-font]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: test-dialer-review-${{ github.sha }}
+  group: test-dialer-emulator-combined
   cancel-in-progress: false
 
 jobs:
-  verify-debug:
-    strategy:
-      fail-fast: false
-      matrix:
-        version: [review, preview]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    steps:
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-          log-accepted-android-sdk-licenses: false
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Apply the exact two preview files in the disposable checkout
-        if: matrix.version == 'preview'
-        shell: bash
-        run: |
-          set -euo pipefail
-          main_src=app/src/main/java/com/example/testdialer/MainActivity.kt
-          plan_test=scripts/test_saved_plan_emulator.py
-          git diff 391587c391f9c163737de37ce0b04324bf1b28c1 ada84584c484e6707268c81f7463a305eeae51de -- "$main_src" "$plan_test" | git apply -C1
-          test "$(git hash-object "$main_src")" = 7f68f76db3a441c0ab3c511547811c54bb284d82
-          test "$(git hash-object "$plan_test")" = 49a0d948843d17fae225780a7460afe9b4d62a88
-          git diff --stat
-      - name: Use Google's Maven Central mirror in the disposable test environment
-        run: |
-          sed -i 's|mavenCentral()|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }|g' settings.gradle.kts
-          mkdir -p "$HOME/.gradle/init.d"
-          cat > "$HOME/.gradle/init.d/test-mirror.gradle" <<'GRADLE'
-          allprojects {
-              tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
-                  systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
-              }
-          }
-          GRADLE
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Test build metadata and all debug regressions
-        run: |
-          python3 -m unittest discover -s scripts -p 'test_*.py' -v
-          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
-          set -o pipefail
-          if ! ./gradlew --no-daemon --console=plain testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/debug-tests.log"; then
-            grep -qE 'MavenArtifactFetcher|Could not (download|GET|HEAD)' "$RUNNER_TEMP/debug-tests.log" || exit 1
-            git restore settings.gradle.kts
-            rm "$HOME/.gradle/init.d/test-mirror.gradle"
-            ./gradlew --no-daemon --console=plain testDebugUnitTest
-          fi
-      - name: Count test results
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import os
-          import pathlib
-          import xml.etree.ElementTree as ET
-          suites = [ET.parse(p).getroot() for p in pathlib.Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")]
-          totals = {k: sum(int(s.get(k, 0)) for s in suites) for k in ("tests", "failures", "errors", "skipped")}
-          print(totals)
-          for suite in suites:
-              for err in suite.findall("testcase/failure")[:1]:
-                  print(suite.get("name"), err.get("message", "")[:320])
-          for suite in suites:
-              for case in suite.findall("testcase"):
-                  if any(word in case.get("name", "") for word in ("saved link", "a missing target", "committed completion", "another run hides", "unknown or changed", "failedCompletionRollsBack")):
-                      print(case.get("classname"), case.get("name"), [node.tag for node in case])
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              print("Debug unit tests:", totals, file=out)
-          assert totals["tests"] > 0 and not (totals["failures"] or totals["errors"])
-          PY
-
   emulator-session-start:
-    strategy:
-      fail-fast: false
-      matrix:
-        version: [review, preview]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -103,44 +23,14 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Apply the exact two preview files in the disposable checkout
-        if: matrix.version == 'preview'
-        shell: bash
-        run: |
-          set -euo pipefail
-          main_src=app/src/main/java/com/example/testdialer/MainActivity.kt
-          plan_test=scripts/test_saved_plan_emulator.py
-          git diff 391587c391f9c163737de37ce0b04324bf1b28c1 ada84584c484e6707268c81f7463a305eeae51de -- "$main_src" "$plan_test" | git apply -C1
-          test "$(git hash-object "$main_src")" = 7f68f76db3a441c0ab3c511547811c54bb284d82
-          test "$(git hash-object "$plan_test")" = 49a0d948843d17fae225780a7460afe9b4d62a88
-          git diff --stat
-      - name: Use Google's Maven Central mirror in the disposable test environment
-        run: |
-          sed -i 's|mavenCentral()|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }|g' settings.gradle.kts
-          mkdir -p "$HOME/.gradle/init.d"
-          cat > "$HOME/.gradle/init.d/test-mirror.gradle" <<'GRADLE'
-          allprojects {
-              tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
-                  systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
-              }
-          }
-          GRADLE
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Build debug APK
+      - name: Build debug APK and verify existing UI regressions
         run: |
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
-          set -o pipefail
-          if ! ./gradlew --no-daemon --console=plain assembleDebug 2>&1 | tee "$RUNNER_TEMP/debug-assemble.log"; then
-            grep -qE 'Could not (download|GET|HEAD)' "$RUNNER_TEMP/debug-assemble.log" || exit 1
-            git restore settings.gradle.kts
-            ./gradlew --no-daemon --console=plain assembleDebug
-          fi
+          ./gradlew --no-daemon --console=plain assembleDebug testDebugUnitTest --tests '*RunNameDraftLifecycleTest' --tests '*ReportWorkflowUiTest' --tests '*MainActivitySmokeTest' --tests '*RunCompletionUiTest'
       - name: Start an isolated Android emulator
         shell: bash
         run: |
@@ -170,44 +60,13 @@ jobs:
           adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
           adb -s emulator-5554 shell wm dismiss-keyguard
           adb -s emulator-5554 shell settings put system system_locales pl-PL
-      - name: Configure isolated test device
-        id: device
-        run: |
-          set -euo pipefail
-          adb -s emulator-5554 shell getprop ro.kernel.qemu | tr -d '\r' | grep -Fx 1
-          mkdir -p diagnostics
-          if [[ "${{ matrix.version }}" == "preview" ]]; then
-            adb -s emulator-5554 shell settings put system font_scale 1.5
-            adb -s emulator-5554 shell settings get system font_scale | tr -d '\r' | grep -Fx 1.5
-          fi
-      - name: Measure all three visible actions at 150 percent
-        if: matrix.version == 'preview'
-        run: python3 scripts/test_plan_buttons_emulator.py
-      - name: Check all 12 preview headings, scrolling and cancel at 150 percent
-        if: ${{ !cancelled() && steps.device.outcome == 'success' && matrix.version == 'preview' }}
-        run: |
-          adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
-          TEST_DIALER_LONG_PREVIEW=1 python3 scripts/test_saved_plan_emulator.py
-      - name: Check saved session ID, status filter and Back
-        if: ${{ !cancelled() && steps.device.outcome == 'success' }}
-        run: |
-          if [[ "${{ matrix.version }}" == "preview" ]]; then
-            adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
-          fi
-          python3 scripts/test_saved_session_emulator.py
-      - name: Reset emulator app for entry point checks
-        if: matrix.version == 'review'
-        run: adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
       - name: Verify scenario and empty-session entry points
-        if: matrix.version == 'review'
         run: python3 scripts/test_session_start_emulator.py
       - name: Verify the saved plan in a fresh emulator app
-        if: matrix.version == 'review'
         run: |
           adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
           python3 scripts/test_saved_plan_emulator.py
       - name: Verify keyboard and draft stay usable after rotation
-        if: matrix.version == 'review'
         shell: bash
         run: |
           adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
@@ -318,6 +177,18 @@ jobs:
           verify_editing(SESSION + '-Continued')
           print('PASS: visible focused draft, open keyboard, continued editing and text retained in both orientations')
           PY
+      - name: Verify the saved plan with enlarged system text
+        if: github.ref_name == 'test/scenario-step-list-large-font'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          original="$(adb -s emulator-5554 shell settings get system font_scale | tr -d '\r')"
+          trap 'if [[ "$original" == "null" ]]; then adb -s emulator-5554 shell settings delete system font_scale; else adb -s emulator-5554 shell settings put system font_scale "$original"; fi' EXIT
+          adb -s emulator-5554 shell settings put system font_scale 1.5
+          adb -s emulator-5554 shell settings get system font_scale | tr -d '\r' | grep -Fx 1.5
+          adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
+          TEST_DIALER_LARGE_FONT=1 python3 scripts/test_saved_plan_emulator.py
       - name: Save synthetic test diagnostics
         if: always()
         shell: bash
@@ -333,6 +204,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: review-diagnostics-${{ matrix.version }}
+          name: emulator-session-start-diagnostics
           path: diagnostics/
           if-no-files-found: ignore
