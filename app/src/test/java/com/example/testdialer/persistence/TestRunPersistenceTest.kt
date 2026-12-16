@@ -3,6 +3,7 @@ package com.example.testdialer.persistence
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.testdialer.active.ActiveRunCoordinator
 import com.example.testdialer.domain.AttemptId
 import com.example.testdialer.domain.CorrelationMetadata
 import com.example.testdialer.domain.CorrelationReference
@@ -57,6 +58,35 @@ class TestRunPersistenceTest {
     @After
     fun tearDown() {
         database.close()
+    }
+
+    @Test
+    fun failedCompletionRollsBackAndRetryKeepsOneEventAndOneTerminalEntry() {
+        val coordinator = ActiveRunCoordinator(repository)
+        coordinator.startEmpty("Próba zapisu")
+        val before = coordinator.record(
+            null, TestAction.Sms("test", "synthetic"),
+            Observation(ObservationStatus.NOT_VERIFIED, ObservationSource.TESTER, "FIXTURE"),
+        ).stored
+        val db = database.openHelper.writableDatabase
+        // Fail late in Room's transaction, after the update of the run row.
+        db.execSQL("""CREATE TRIGGER reject_completion BEFORE INSERT ON timeline_entries
+            WHEN NEW.kind = 'RUN_COMPLETED'
+            BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END""")
+        assertThrows(IllegalStateException::class.java) { coordinator.complete() }
+        assertEquals(before, repository.get(before.run.id))
+        assertEquals(before, coordinator.active()?.stored)
+
+        db.execSQL("DROP TRIGGER reject_completion")
+        val saved = coordinator.complete()
+        assertEquals(saved, repository.get(before.run.id))
+        assertEquals(before.revision + 1, saved.revision)
+        assertEquals(before.run.events, saved.run.events)
+        assertEquals(1, saved.run.events.size)
+        assertEquals(before.run.timeline, saved.run.timeline.dropLast(1))
+        assertEquals(TimelineEntryKind.RUN_COMPLETED, saved.run.timeline.last().kind)
+        assertEquals(1, repository.listSummaries().size)
+        assertNull(coordinator.active())
     }
 
     @Test

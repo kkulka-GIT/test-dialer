@@ -12,6 +12,7 @@ import com.example.testdialer.persistence.TestRunRepository
 import com.example.testdialer.persistence.TestRunSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,12 +39,48 @@ class ActiveRunViewModelTest {
         model.startScenario(LocalScenarioCatalog.smoke)
         executor.runNext()
         assertEquals(null, model.state.value!!.savedRun)
+        model.skip(model.state.value!!.active!!.tasks.first().step.id)
+        executor.runNext()
+        val before = model.state.value!!.active!!
         repository.failNext = true
         model.complete()
         executor.runNext()
-        assertTrue(model.state.value!!.error!!.contains("simulated save failure"))
+        assertTrue(model.state.value!!.error!!.contains("Zakończ sesję"))
+        assertEquals(before, model.state.value!!.active)
+        assertEquals(before.stored, repository.get(before.stored.run.id))
         assertEquals(null, model.state.value!!.savedRun)
         assertEquals(null, model.state.value!!.message)
+
+        model.complete()
+        executor.runNext()
+        assertEquals(before.stored.run.id, model.state.value!!.savedRun!!.id)
+        assertEquals(null, model.state.value!!.active)
+        assertEquals(null, model.state.value!!.error)
+        val after = repository.get(before.stored.run.id)!!
+        assertEquals(before.stored.revision + 1, after.revision)
+        assertEquals(before.stored.run.timeline, after.run.timeline.dropLast(1))
+        assertEquals(before.stored.run.events, after.run.events)
+    }
+
+    @Test
+    fun `unknown or changed storage state never lets the user retry a stale snapshot`() {
+        for (unreadable in listOf(false, true)) {
+            val repository = MemoryRepository()
+            val executor = QueuedExecutorService()
+            val model = ActiveRunViewModel(ActiveRunCoordinator(repository), executor)
+            model.startEmpty("Próba")
+            executor.runNext()
+            val before = model.state.value!!.active!!.stored
+            if (unreadable) repository.failRead = true
+            else repository.snapshots[before.run.id] = before.copy(revision = before.revision + 1)
+            repository.failNext = true
+            model.complete()
+            executor.runNext()
+            assertNull(model.state.value!!.active)
+            assertNull(model.state.value!!.savedRun)
+            assertTrue(model.state.value!!.error!!.contains("Rejestrze"))
+            assertEquals(1, repository.snapshots.size)
+        }
     }
 
     @Test
@@ -127,6 +164,7 @@ class ActiveRunViewModelTest {
     private class MemoryRepository : TestRunRepository {
         val snapshots = linkedMapOf<RunId, StoredTestRun>()
         var failNext = false
+        var failRead = false
         override fun saveSnapshot(scenario: ScenarioDefinition, run: TestRun, expectedRevision: Long?): StoredTestRun {
             if (failNext) {
                 failNext = false
@@ -136,7 +174,10 @@ class ActiveRunViewModelTest {
             if (existing == null) require(expectedRevision == null) else require(existing.revision == expectedRevision)
             return StoredTestRun(scenario, run, (existing?.revision ?: -1L) + 1L).also { snapshots[run.id] = it }
         }
-        override fun get(runId: RunId) = snapshots[runId]
+        override fun get(runId: RunId): StoredTestRun? {
+            if (failRead) error("simulated read failure")
+            return snapshots[runId]
+        }
         override fun listSummaries(): List<TestRunSummary> = emptyList()
     }
 

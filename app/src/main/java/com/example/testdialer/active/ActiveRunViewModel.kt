@@ -106,7 +106,7 @@ class ActiveRunViewModel(
 
     fun complete() {
         if (coordinator.executionInProgress()) return
-        submit("Nie udało się zapisać zakończenia sesji") {
+        submit("Nie udało się potwierdzić zapisu zakończenia sesji") {
             // Only a successful repository write can produce the shortcut.
             val stored = coordinator.complete()
             copy(active = null, savedRun = SavedRunLink(stored.run.id, stored.scenario.name), message = null)
@@ -154,6 +154,8 @@ class ActiveRunViewModel(
                         busy = false,
                         executionInProgress = coordinator.executionInProgress(),
                         active = coordinator.active(),
+                        message = null,
+                        savedRun = null,
                         error = "$errorPrefix: ${failure.message ?: failure.javaClass.simpleName}",
                     )
                 },

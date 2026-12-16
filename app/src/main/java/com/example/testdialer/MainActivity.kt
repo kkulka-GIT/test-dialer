@@ -822,7 +822,10 @@ class MainActivity : ComponentActivity() {
         runHomeView.taskListHost.removeAllViews()
         val state = activeRunState
         state.error?.let { error ->
-            runHomeView.runHost.addView(createStatusText(error).apply { setTextColor(ColorPalette.bad) })
+            runHomeView.runHost.addView(createStatusText(error).apply {
+                setTextColor(ColorPalette.bad)
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
+            })
             runHomeView.runHost.addView(spaceVertical(dimen(8)))
         }
         val active = state.active
