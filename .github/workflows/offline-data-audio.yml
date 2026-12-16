@@ -1,0 +1,85 @@
+name: Polish audio cues for the offline data tutorial
+on:
+  push:
+    branches: [test/data-walkthrough-20261216]
+    paths:
+      - '.github/workflows/offline-data-audio.yml'
+permissions: {}
+jobs:
+  narration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Prepare the Polish voice
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/narrator"
+          source "$RUNNER_TEMP/narrator/bin/activate"
+          pip install --only-binary=:all: piper-tts==1.3.0
+          model=pl_PL-darkman-medium.onnx
+          base_url="https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/pl/pl_PL/darkman/medium"
+          for file in "$model" "$model.json"; do
+            curl -fsSL --retry 2 --max-time 100 "$base_url/$file?download=true" -o "$file"
+          done
+          test "$(stat -c%s "$model")" -gt 55000000
+      - name: Synthesize one cue per screen action in Polish
+        run: |
+          source "$RUNNER_TEMP/narrator/bin/activate"
+          cat > pl.txt <<'TEXT'
+          Pokażę ci, jak w aplikacji Test Dajler pobrać jeden megabajt i sprawdzić wynik.
+          Na emulatorze pobieranie jest symulowane.
+          Na telefonie włącz dane komórkowe. Test może zużyć twój pakiet, nawet przy włączonym łaj faj.
+          Na dole ekranu wybierz zakładkę Operacje.
+          Pod przyciskiem do rozpoczynania pustej sesji znajdziesz przycisk Wybierz scenariusz. Naciśnij go.
+          Na liście wybierz drugą pozycję. Test transmisji danych.
+          W podglądzie naciśnij Przygotuj sesję. Pobieranie jeszcze się nie zacznie.
+          Przewiń ekran w dół do kroku Transmisja danych.
+          Naciśnij Otwórz test.
+          Rozwiń Szybki wybór ilości danych.
+          Wybierz pierwszą opcję. Jeden megabajt.
+          Sprawdź, czy w polu ilości jest jedynka, a pod spodem jednostka em be.
+          Zostaw domyślny adres. Jeden gigabajt w nazwie pliku to rozmiar źródła. Twój limit to jeden megabajt.
+          Naciśnij Uruchom pobieranie.
+          W oknie potwierdzenia sprawdź limit. Jeśli jest inny, wybierz Wróć do ustawień.
+          Gdy widzisz jeden megabajt, naciśnij Rozpocznij transfer.
+          Zostań na tym ekranie. Przejście do innej aplikacji przerywa pobieranie.
+          Po zapisaniu testu sprawdź wiersz Wynik.
+          Tu widzimy angielskie słowo komplitid. Odebrano milion bajtów z miliona, czyli cały megabajt.
+          U góry wybierz Wróć do sesji i listy testów.
+          Sprawdź, czy wykonano jeden test z jednego. Naciśnij Zakończ sesję.
+          Pod potwierdzeniem zapisu wybierz Zobacz w rejestrze.
+          Sprawdź, czy sesja ma status zakończona.
+          Przewiń do wiersza Transfer aplikacji w sesji. Tu również widzisz jeden megabajt.
+          To ilość pobranej treści. Faktyczne zużycie pakietu sprawdź osobno u operatora.
+          TEXT
+          python3 - <<'PY'
+          """Generate Polish narration cues for the offline UI tour, without a remote TTS service."""
+          import os
+          from pathlib import Path
+          import wave
+          from piper import PiperVoice
+          from piper.config import SynthesisConfig
+          import hashlib
+
+          track=Path("spoken")
+          track.mkdir(exist_ok=True)
+          model=Path("pl_PL-darkman-medium.onnx")
+          print("Voice SHA256", hashlib.sha256(model.read_bytes()).hexdigest())
+          voice=PiperVoice.load(str(model))
+          lines=Path("pl.txt").read_text(encoding="utf-8").strip().splitlines()
+          for n, line in enumerate(lines, start=1):
+              fn=track/f"{n:02d}.wav"
+              with wave.open(str(fn),"wb") as w:
+                  voice.synthesize_wav(line,w,syn_config=SynthesisConfig(length_scale=1.04,noise_scale=0.475,noise_w_scale=0.51))
+              with wave.open(str(fn),"rb") as w:
+                  duration=w.getnframes()/w.getframerate()
+                  print(n, round(duration,2))
+                  assert 0.3 < duration < 22
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-data-narration
+          retention-days: 2
+          path: spoken/*.wav
+          if-no-files-found: error
