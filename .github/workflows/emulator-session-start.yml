@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: test-dialer-emulator-combined-${{ github.ref }}
+  group: test-dialer-review-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -31,7 +31,21 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p 'test_*.py' -v
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
-          ./gradlew --no-daemon --console=plain testDebugUnitTest
+          # Only the test runtime hit the Central download limit. Keep the project's repositories unchanged.
+          cat > "$RUNNER_TEMP/test-runtime.gradle" <<'GRADLE'
+          beforeSettings { settings ->
+              settings.dependencyResolutionManagement.repositories.maven {
+                  name = 'GoogleCentralTestRuntime'
+                  url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+                  content { includeModule('org.robolectric', 'nativeruntime-dist-compat') }
+              }
+          }
+          GRADLE
+          set -o pipefail
+          if ! ./gradlew --no-daemon --init-script "$RUNNER_TEMP/test-runtime.gradle" --console=plain testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/debug-tests.log"; then
+            grep -q 'Could not download nativeruntime-dist-compat' "$RUNNER_TEMP/debug-tests.log" || exit 1
+            ./gradlew --no-daemon --console=plain testDebugUnitTest
+          fi
       - name: Count test results
         if: always()
         run: |
@@ -42,6 +56,10 @@ jobs:
           suites = [ET.parse(p).getroot() for p in pathlib.Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")]
           totals = {k: sum(int(s.get(k, 0)) for s in suites) for k in ("tests", "failures", "errors", "skipped")}
           print(totals)
+          for suite in suites:
+              for case in suite.findall("testcase"):
+                  if any(word in case.get("name", "") for word in ("saved link", "a missing target", "committed completion", "another run hides", "unknown or changed", "failedCompletionRollsBack")):
+                      print(case.get("classname"), case.get("name"), [node.tag for node in case])
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
               print("Debug unit tests:", totals, file=out)
           assert totals["tests"] > 0 and not (totals["failures"] or totals["errors"])
