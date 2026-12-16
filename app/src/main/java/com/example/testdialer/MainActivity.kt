@@ -475,8 +475,12 @@ class MainActivity : ComponentActivity() {
             registerViewModel.load()
         }
         registerViewModel.state.observe(this) { state ->
+            val backToList = (registerState.selectedRun != null || registerState.openingRunId != null) &&
+                state.selectedRun == null && state.openingRunId == null
             registerState = state
             renderRegister()
+            // The list shares its scroll container with details. Never carry a deep detail offset into the filters.
+            if (backToList) registerSection.scrollTo(0, 0)
         }
         historyBackupViewModel.state.observe(this, ::renderHistoryBackupState)
         planBackupViewModel.state.observe(this, ::renderPlanBackupState)
@@ -1910,20 +1914,26 @@ class MainActivity : ComponentActivity() {
             plan.dataAmounts[step.id]?.let { " · $it B" } ?: " · ilość do podania"
         } else "" }
         sessionRepeatDialog = AlertDialog.Builder(this).setTitle("Plan powtórki")
-            .setMessage("${plan.name}\n\n$summary\n\nNowa sesja zachowa parametry zapisanych zdarzeń. Wyniki, oceny i notatki pozostają w poprzedniej sesji. Każdą usługę uruchamiasz osobno z formularza.")
-            .setPositiveButton("Przygotuj nową sesję") { _, _ ->
-                sessionRepeatViewModel.dismiss()
-                if (repeatPreparationBlocked()) templateTransferMessage("Najpierw zakończ bieżącą sesję lub test.")
-                else {
-                    setExecutionFocus(false)
-                    activeRunViewModel.startScenario(plan)
-                    showSection(AppSection.TEST)
-                }
-            }.setNeutralButton("Zapisz plan") { _, _ ->
-                sessionRepeatViewModel.dismiss()
-                saveScenarioPlan(plan)
-            }
-            .setNegativeButton("Anuluj") { _, _ -> sessionRepeatViewModel.dismiss() }
+            .setView(com.example.testdialer.ui.planPreviewView(
+                this,
+                getString(R.string.plan_preview_description, plan.name, summary),
+                prepare = {
+                    sessionRepeatDialog?.dismiss()
+                    sessionRepeatViewModel.dismiss()
+                    if (repeatPreparationBlocked()) templateTransferMessage(getString(R.string.run_scenario_prepare_blocked))
+                    else {
+                        setExecutionFocus(false)
+                        activeRunViewModel.startScenario(plan)
+                        showSection(AppSection.TEST)
+                    }
+                },
+                save = {
+                    sessionRepeatDialog?.dismiss()
+                    sessionRepeatViewModel.dismiss()
+                    saveScenarioPlan(plan)
+                },
+                cancel = { sessionRepeatDialog?.cancel() },
+            ))
             .setOnCancelListener { sessionRepeatViewModel.dismiss() }
             .create()
             .also { it.show() }

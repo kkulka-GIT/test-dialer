@@ -218,9 +218,14 @@ class RunCompletionUiTest {
         controller.configurationChange(Configuration(activity.resources.configuration).apply {
             orientation = Configuration.ORIENTATION_LANDSCAPE
         })
+        // Attach the recreated activity window before checking actual button visibility.
+        controller.visible()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
         val rotated = controller.get()
+        assertTrue(rotated.findViewById<View>(android.R.id.content).isShown)
         val link = button(rotated, rotated.getString(R.string.run_saved_open))
-        assertTrue(link.isShown && link.isEnabled)
+        assertTrue(link.isShown)
+        assertTrue(link.isEnabled)
         assertEquals(rotated.getString(R.string.run_saved_open_accessibility, name), link.contentDescription)
         link.performClick()
         val register = androidx.lifecycle.ViewModelProvider(rotated)[RegisterViewModel::class.java]

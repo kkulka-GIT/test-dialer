@@ -310,4 +310,8 @@
     <string name="data_speed">Czas: %1$d s · Średnio: %2$.3f MB/s</string>
     <string name="data_foreground">Pozostaw aplikację na ekranie. Wyjście do innej aplikacji zatrzyma transfer i zapisze część odebraną do tej chwili.</string>
     <string name="data_result_detail">Odebrano: %1$s B / cel: %2$s B\nWynik: %3$s</string>
+    <string name="plan_prepare">Przygotuj nową sesję</string>
+    <string name="plan_save">Zapisz plan</string>
+    <string name="plan_cancel">Anuluj</string>
+    <string name="plan_preview_description">%1$s\n\n%2$s\n\nWyniki, oceny i notatki pozostaną w poprzedniej sesji. Każdy test uruchomisz osobno.</string>
 </resources>

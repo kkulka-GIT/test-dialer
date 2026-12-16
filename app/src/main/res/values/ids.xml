@@ -1,0 +1,5 @@
+<resources>
+    <item type="id" name="plan_prepare" />
+    <item type="id" name="plan_save" />
+    <item type="id" name="plan_cancel" />
+</resources>
