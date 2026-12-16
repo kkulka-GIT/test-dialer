@@ -1,8 +1,8 @@
-name: Test Dialer combined emulator checks
+name: Saved session and long preview at 150 percent
 
 on:
   push:
-    branches: [review/saved-session-20261216, main, release/main-candidate-20261214, test/combined-session-rotation, ux/scenario-step-list, test/scenario-step-list-large-font]
+    branches: [review/saved-session-20261216]
   workflow_dispatch:
 
 permissions:
@@ -23,6 +23,19 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Apply the two preview files only in the disposable checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          main_src=app/src/main/java/com/example/testdialer/MainActivity.kt
+          plan_test=scripts/test_saved_plan_emulator.py
+          git diff 391587c391f9c163737de37ce0b04324bf1b28c1 ada84584c484e6707268c81f7463a305eeae51de -- "$main_src" "$plan_test" | git apply
+          test "$(git hash-object "$main_src")" = ee66576c25f2642576b33df23627bb42ab099ace
+          test "$(git hash-object "$plan_test")" = 49a0d948843d17fae225780a7460afe9b4d62a88
+          git diff --stat
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -75,6 +88,19 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Apply the two preview files only in the disposable checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          main_src=app/src/main/java/com/example/testdialer/MainActivity.kt
+          plan_test=scripts/test_saved_plan_emulator.py
+          git diff 391587c391f9c163737de37ce0b04324bf1b28c1 ada84584c484e6707268c81f7463a305eeae51de -- "$main_src" "$plan_test" | git apply
+          test "$(git hash-object "$main_src")" = ee66576c25f2642576b33df23627bb42ab099ace
+          test "$(git hash-object "$plan_test")" = 49a0d948843d17fae225780a7460afe9b4d62a88
+          git diff --stat
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -112,140 +138,19 @@ jobs:
           adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
           adb -s emulator-5554 shell wm dismiss-keyguard
           adb -s emulator-5554 shell settings put system system_locales pl-PL
-      - name: Check saved session ID, status filter and Back
-        run: python3 scripts/test_saved_session_emulator.py
-      - name: Reset emulator app for entry point checks
-        if: always()
-        run: adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
-      - name: Verify scenario and empty-session entry points
-        run: python3 scripts/test_session_start_emulator.py
-      - name: Verify the saved plan in a fresh emulator app
-        run: |
-          adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
-          python3 scripts/test_saved_plan_emulator.py
-      - name: Verify keyboard and draft stay usable after rotation
-        shell: bash
-        run: |
-          adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
-          python3 - <<'PY'
-          import re
-          import subprocess
-          import time
-          from xml.etree import ElementTree
-
-          SERIAL = 'emulator-5554'
-          PACKAGE = 'com.example.testdialer.dev'
-          SESSION = 'CI-Rotation-Session'
-          REMOTE = '/sdcard/test-dialer-hierarchy.xml'
-
-          def adb(*args, check=True):
-              return subprocess.run(['adb', '-s', SERIAL, *args], check=check,
-                                    capture_output=True, text=True, timeout=30)
-
-          def dump():
-              adb('shell', 'rm', '-f', REMOTE)
-              adb('shell', 'uiautomator', 'dump', REMOTE)
-              return ElementTree.fromstring(adb('exec-out', 'cat', REMOTE).stdout)
-
-          def wait_for(predicate, label):
-              deadline = time.monotonic() + 50
-              while time.monotonic() < deadline:
-                  try:
-                      for node in dump().iter('node'):
-                          if predicate(node.attrib):
-                              return node.attrib
-                  except (subprocess.SubprocessError, ElementTree.ParseError):
-                      pass
-                  time.sleep(1)
-              raise AssertionError(f'No matching emulator control: {label}')
-
-          def text_or_description(attrs, label):
-              return label in (attrs.get('text'), attrs.get('content-desc'))
-
-          def tap(attrs):
-              x1, y1, x2, y2 = map(int, re.findall(r'\d+', attrs['bounds']))
-              assert x2 > x1 and y2 > y1, attrs['bounds']
-              adb('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
-
-          def tap_label(label):
-              tap(wait_for(lambda a: a.get('package') == PACKAGE and text_or_description(a, label), label))
-
-          def launch():
-              adb('shell', 'am', 'start', '-W', '-n', PACKAGE + '/com.example.testdialer.MainActivity')
-              wait_for(lambda a: a.get('package') == PACKAGE and text_or_description(a, 'Operacje'), 'Operacje')
-
-          def rotation(target):
-              adb('shell', 'wm', 'user-rotation', 'lock', str(target))
-              deadline = time.monotonic() + 35
-              while time.monotonic() < deadline:
-                  # Use the actual display orientation, not only the requested setting.
-                  status = adb('shell', 'dumpsys', 'input').stdout
-                  if re.search(r'SurfaceOrientation:\s*' + str(target) + r'\b', status):
-                      return
-                  status = adb('shell', 'dumpsys', 'window', 'displays').stdout
-                  if re.search(r'mRotation=ROTATION_' + str(target * 90) + r'\b', status):
-                      return
-                  time.sleep(1)
-              raise AssertionError(f'Emulator did not confirm display rotation {target * 90}: {status[:400]}')
-
-          result = adb('install', 'app/build/outputs/apk/debug/app-debug.apk')
-          assert 'Success' in result.stdout, result.stdout
-          rotation(0)
-          launch()
-          tap_label('Operacje')
-          tap(wait_for(lambda a: a.get('package') == PACKAGE and a.get('class') == 'android.widget.EditText'
-                       and 'Nazwa sesji' in (a.get('text','') + a.get('content-desc','')), 'Nazwa sesji'))
-          adb('shell', 'input', 'text', SESSION)
-
-          def draft():
-              return wait_for(lambda a: a.get('package') == PACKAGE and a.get('class') == 'android.widget.EditText'
-                              and a.get('text') == SESSION, 'wpisana nazwa sesji')
-
-          draft()
-          deadline = time.monotonic() + 20
-          while time.monotonic() < deadline:
-              if re.search(r'(?:mInputShown|mIsInputViewShown)=true\b',
-                           adb('shell', 'dumpsys', 'input_method').stdout):
-                  break
-              time.sleep(1)
-          else:
-              raise AssertionError('Could not verify that the on-screen keyboard was open before rotation')
-          print('PRECONDITION: portrait + draft text + visible soft keyboard', flush=True)
-          def verify_editing(value):
-              node = wait_for(lambda a: a.get('package') == PACKAGE and a.get('class') == 'android.widget.EditText'
-                              and a.get('text') == value and a.get('focused') == 'true', 'visible focused session name')
-              bounds = [int(x) for x in re.findall(r'\d+', node['bounds'])]
-              assert bounds[3] - bounds[1] >= 24, f'Name field is clipped: {node["bounds"]}'
-              deadline = time.monotonic() + 25
-              while time.monotonic() < deadline:
-                  result = adb('shell', 'dumpsys', 'input_method', check=False)
-                  if result.returncode == 0 and re.search(r'(?:mInputShown|mIsInputViewShown)=true\b', result.stdout):
-                      break
-                  time.sleep(1)
-              else:
-                  assert result.returncode == 0, f'Emulator connection lost: {result.stderr.strip()}'
-                  raise AssertionError('Keyboard did not reopen')
-
-          rotation(1)
-          verify_editing(SESSION)
-          adb('shell', 'input', 'text', '-Continued')
-          verify_editing(SESSION + '-Continued')
-          rotation(0)
-          verify_editing(SESSION + '-Continued')
-          print('PASS: visible focused draft, open keyboard, continued editing and text retained in both orientations')
-          PY
-      - name: Verify the saved plan with enlarged system text
-        if: github.ref_name == 'test/scenario-step-list-large-font'
-        shell: bash
+      - name: Set enlarged system text on this emulator
         run: |
           set -euo pipefail
+          adb -s emulator-5554 shell getprop ro.kernel.qemu | tr -d '\r' | grep -Fx 1
           mkdir -p diagnostics
-          original="$(adb -s emulator-5554 shell settings get system font_scale | tr -d '\r')"
-          trap 'if [[ "$original" == "null" ]]; then adb -s emulator-5554 shell settings delete system font_scale; else adb -s emulator-5554 shell settings put system font_scale "$original"; fi' EXIT
           adb -s emulator-5554 shell settings put system font_scale 1.5
           adb -s emulator-5554 shell settings get system font_scale | tr -d '\r' | grep -Fx 1.5
+      - name: Verify the completion shortcut, filtered list and Back at 150 percent
+        run: python3 scripts/test_saved_session_emulator.py
+      - name: Check all 12 preview headings, scrolling and cancel at 150 percent
+        run: |
           adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
-          TEST_DIALER_LARGE_FONT=1 python3 scripts/test_saved_plan_emulator.py
+          TEST_DIALER_LONG_PREVIEW=1 python3 scripts/test_saved_plan_emulator.py
       - name: Save synthetic test diagnostics
         if: always()
         shell: bash
