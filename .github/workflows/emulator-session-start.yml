@@ -1,4 +1,4 @@
-name: Saved session and long preview at 150 percent
+name: Saved session and preview review
 
 on:
   push:
@@ -14,6 +14,10 @@ concurrency:
 
 jobs:
   verify-debug:
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [review, preview]
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -26,16 +30,28 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Apply the two preview files only in the disposable checkout
+      - name: Apply the exact two preview files in the disposable checkout
+        if: matrix.version == 'preview'
         shell: bash
         run: |
           set -euo pipefail
           main_src=app/src/main/java/com/example/testdialer/MainActivity.kt
           plan_test=scripts/test_saved_plan_emulator.py
-          git diff 391587c391f9c163737de37ce0b04324bf1b28c1 ada84584c484e6707268c81f7463a305eeae51de -- "$main_src" "$plan_test" | git apply
-          test "$(git hash-object "$main_src")" = ee66576c25f2642576b33df23627bb42ab099ace
+          git diff 391587c391f9c163737de37ce0b04324bf1b28c1 ada84584c484e6707268c81f7463a305eeae51de -- "$main_src" "$plan_test" | git apply -C1
+          test "$(git hash-object "$main_src")" = 7f68f76db3a441c0ab3c511547811c54bb284d82
           test "$(git hash-object "$plan_test")" = 49a0d948843d17fae225780a7460afe9b4d62a88
           git diff --stat
+      - name: Use Google's Maven Central mirror in the disposable test environment
+        run: |
+          sed -i 's|mavenCentral()|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }|g' settings.gradle.kts
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/test-mirror.gradle" <<'GRADLE'
+          allprojects {
+              tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+                  systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
+              }
+          }
+          GRADLE
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -44,19 +60,11 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p 'test_*.py' -v
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
-          # Only the test runtime hit the Central download limit. Keep the project's repositories unchanged.
-          cat > "$RUNNER_TEMP/test-runtime.gradle" <<'GRADLE'
-          beforeSettings { settings ->
-              settings.dependencyResolutionManagement.repositories.maven {
-                  name = 'GoogleCentralTestRuntime'
-                  url = 'https://maven-central.storage-download.googleapis.com/maven2/'
-                  content { includeModule('org.robolectric', 'nativeruntime-dist-compat') }
-              }
-          }
-          GRADLE
           set -o pipefail
-          if ! ./gradlew --no-daemon --init-script "$RUNNER_TEMP/test-runtime.gradle" --console=plain testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/debug-tests.log"; then
-            grep -q 'Could not download nativeruntime-dist-compat' "$RUNNER_TEMP/debug-tests.log" || exit 1
+          if ! ./gradlew --no-daemon --console=plain testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/debug-tests.log"; then
+            grep -qE 'MavenArtifactFetcher|Could not (download|GET|HEAD)' "$RUNNER_TEMP/debug-tests.log" || exit 1
+            git restore settings.gradle.kts
+            rm "$HOME/.gradle/init.d/test-mirror.gradle"
             ./gradlew --no-daemon --console=plain testDebugUnitTest
           fi
       - name: Count test results
@@ -70,6 +78,9 @@ jobs:
           totals = {k: sum(int(s.get(k, 0)) for s in suites) for k in ("tests", "failures", "errors", "skipped")}
           print(totals)
           for suite in suites:
+              for err in suite.findall("testcase/failure")[:1]:
+                  print(suite.get("name"), err.get("message", "")[:320])
+          for suite in suites:
               for case in suite.findall("testcase"):
                   if any(word in case.get("name", "") for word in ("saved link", "a missing target", "committed completion", "another run hides", "unknown or changed", "failedCompletionRollsBack")):
                       print(case.get("classname"), case.get("name"), [node.tag for node in case])
@@ -79,6 +90,10 @@ jobs:
           PY
 
   emulator-session-start:
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [review, preview]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -91,16 +106,28 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Apply the two preview files only in the disposable checkout
+      - name: Apply the exact two preview files in the disposable checkout
+        if: matrix.version == 'preview'
         shell: bash
         run: |
           set -euo pipefail
           main_src=app/src/main/java/com/example/testdialer/MainActivity.kt
           plan_test=scripts/test_saved_plan_emulator.py
-          git diff 391587c391f9c163737de37ce0b04324bf1b28c1 ada84584c484e6707268c81f7463a305eeae51de -- "$main_src" "$plan_test" | git apply
-          test "$(git hash-object "$main_src")" = ee66576c25f2642576b33df23627bb42ab099ace
+          git diff 391587c391f9c163737de37ce0b04324bf1b28c1 ada84584c484e6707268c81f7463a305eeae51de -- "$main_src" "$plan_test" | git apply -C1
+          test "$(git hash-object "$main_src")" = 7f68f76db3a441c0ab3c511547811c54bb284d82
           test "$(git hash-object "$plan_test")" = 49a0d948843d17fae225780a7460afe9b4d62a88
           git diff --stat
+      - name: Use Google's Maven Central mirror in the disposable test environment
+        run: |
+          sed -i 's|mavenCentral()|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }|g' settings.gradle.kts
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/test-mirror.gradle" <<'GRADLE'
+          allprojects {
+              tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+                  systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
+              }
+          }
+          GRADLE
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -108,7 +135,12 @@ jobs:
       - name: Build debug APK
         run: |
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
-          ./gradlew --no-daemon --console=plain assembleDebug
+          set -o pipefail
+          if ! ./gradlew --no-daemon --console=plain assembleDebug 2>&1 | tee "$RUNNER_TEMP/debug-assemble.log"; then
+            grep -qE 'Could not (download|GET|HEAD)' "$RUNNER_TEMP/debug-assemble.log" || exit 1
+            git restore settings.gradle.kts
+            ./gradlew --no-daemon --console=plain assembleDebug
+          fi
       - name: Start an isolated Android emulator
         shell: bash
         run: |
@@ -138,19 +170,154 @@ jobs:
           adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
           adb -s emulator-5554 shell wm dismiss-keyguard
           adb -s emulator-5554 shell settings put system system_locales pl-PL
-      - name: Set enlarged system text on this emulator
+      - name: Configure isolated test device
+        id: device
         run: |
           set -euo pipefail
           adb -s emulator-5554 shell getprop ro.kernel.qemu | tr -d '\r' | grep -Fx 1
           mkdir -p diagnostics
-          adb -s emulator-5554 shell settings put system font_scale 1.5
-          adb -s emulator-5554 shell settings get system font_scale | tr -d '\r' | grep -Fx 1.5
-      - name: Verify the completion shortcut, filtered list and Back at 150 percent
-        run: python3 scripts/test_saved_session_emulator.py
+          if [[ "${{ matrix.version }}" == "preview" ]]; then
+            adb -s emulator-5554 shell settings put system font_scale 1.5
+            adb -s emulator-5554 shell settings get system font_scale | tr -d '\r' | grep -Fx 1.5
+          fi
+      - name: Measure all three visible actions at 150 percent
+        if: matrix.version == 'preview'
+        run: python3 scripts/test_plan_buttons_emulator.py
       - name: Check all 12 preview headings, scrolling and cancel at 150 percent
+        if: ${{ !cancelled() && steps.device.outcome == 'success' && matrix.version == 'preview' }}
         run: |
           adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
           TEST_DIALER_LONG_PREVIEW=1 python3 scripts/test_saved_plan_emulator.py
+      - name: Check saved session ID, status filter and Back
+        if: ${{ !cancelled() && steps.device.outcome == 'success' }}
+        run: |
+          if [[ "${{ matrix.version }}" == "preview" ]]; then
+            adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
+          fi
+          python3 scripts/test_saved_session_emulator.py
+      - name: Reset emulator app for entry point checks
+        if: matrix.version == 'review'
+        run: adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
+      - name: Verify scenario and empty-session entry points
+        if: matrix.version == 'review'
+        run: python3 scripts/test_session_start_emulator.py
+      - name: Verify the saved plan in a fresh emulator app
+        if: matrix.version == 'review'
+        run: |
+          adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
+          python3 scripts/test_saved_plan_emulator.py
+      - name: Verify keyboard and draft stay usable after rotation
+        if: matrix.version == 'review'
+        shell: bash
+        run: |
+          adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
+          python3 - <<'PY'
+          import re
+          import subprocess
+          import time
+          from xml.etree import ElementTree
+
+          SERIAL = 'emulator-5554'
+          PACKAGE = 'com.example.testdialer.dev'
+          SESSION = 'CI-Rotation-Session'
+          REMOTE = '/sdcard/test-dialer-hierarchy.xml'
+
+          def adb(*args, check=True):
+              return subprocess.run(['adb', '-s', SERIAL, *args], check=check,
+                                    capture_output=True, text=True, timeout=30)
+
+          def dump():
+              adb('shell', 'rm', '-f', REMOTE)
+              adb('shell', 'uiautomator', 'dump', REMOTE)
+              return ElementTree.fromstring(adb('exec-out', 'cat', REMOTE).stdout)
+
+          def wait_for(predicate, label):
+              deadline = time.monotonic() + 50
+              while time.monotonic() < deadline:
+                  try:
+                      for node in dump().iter('node'):
+                          if predicate(node.attrib):
+                              return node.attrib
+                  except (subprocess.SubprocessError, ElementTree.ParseError):
+                      pass
+                  time.sleep(1)
+              raise AssertionError(f'No matching emulator control: {label}')
+
+          def text_or_description(attrs, label):
+              return label in (attrs.get('text'), attrs.get('content-desc'))
+
+          def tap(attrs):
+              x1, y1, x2, y2 = map(int, re.findall(r'\d+', attrs['bounds']))
+              assert x2 > x1 and y2 > y1, attrs['bounds']
+              adb('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
+
+          def tap_label(label):
+              tap(wait_for(lambda a: a.get('package') == PACKAGE and text_or_description(a, label), label))
+
+          def launch():
+              adb('shell', 'am', 'start', '-W', '-n', PACKAGE + '/com.example.testdialer.MainActivity')
+              wait_for(lambda a: a.get('package') == PACKAGE and text_or_description(a, 'Operacje'), 'Operacje')
+
+          def rotation(target):
+              adb('shell', 'wm', 'user-rotation', 'lock', str(target))
+              deadline = time.monotonic() + 35
+              while time.monotonic() < deadline:
+                  # Use the actual display orientation, not only the requested setting.
+                  status = adb('shell', 'dumpsys', 'input').stdout
+                  if re.search(r'SurfaceOrientation:\s*' + str(target) + r'\b', status):
+                      return
+                  status = adb('shell', 'dumpsys', 'window', 'displays').stdout
+                  if re.search(r'mRotation=ROTATION_' + str(target * 90) + r'\b', status):
+                      return
+                  time.sleep(1)
+              raise AssertionError(f'Emulator did not confirm display rotation {target * 90}: {status[:400]}')
+
+          result = adb('install', 'app/build/outputs/apk/debug/app-debug.apk')
+          assert 'Success' in result.stdout, result.stdout
+          rotation(0)
+          launch()
+          tap_label('Operacje')
+          tap(wait_for(lambda a: a.get('package') == PACKAGE and a.get('class') == 'android.widget.EditText'
+                       and 'Nazwa sesji' in (a.get('text','') + a.get('content-desc','')), 'Nazwa sesji'))
+          adb('shell', 'input', 'text', SESSION)
+
+          def draft():
+              return wait_for(lambda a: a.get('package') == PACKAGE and a.get('class') == 'android.widget.EditText'
+                              and a.get('text') == SESSION, 'wpisana nazwa sesji')
+
+          draft()
+          deadline = time.monotonic() + 20
+          while time.monotonic() < deadline:
+              if re.search(r'(?:mInputShown|mIsInputViewShown)=true\b',
+                           adb('shell', 'dumpsys', 'input_method').stdout):
+                  break
+              time.sleep(1)
+          else:
+              raise AssertionError('Could not verify that the on-screen keyboard was open before rotation')
+          print('PRECONDITION: portrait + draft text + visible soft keyboard', flush=True)
+          def verify_editing(value):
+              node = wait_for(lambda a: a.get('package') == PACKAGE and a.get('class') == 'android.widget.EditText'
+                              and a.get('text') == value and a.get('focused') == 'true', 'visible focused session name')
+              bounds = [int(x) for x in re.findall(r'\d+', node['bounds'])]
+              assert bounds[3] - bounds[1] >= 24, f'Name field is clipped: {node["bounds"]}'
+              deadline = time.monotonic() + 25
+              while time.monotonic() < deadline:
+                  result = adb('shell', 'dumpsys', 'input_method', check=False)
+                  if result.returncode == 0 and re.search(r'(?:mInputShown|mIsInputViewShown)=true\b', result.stdout):
+                      break
+                  time.sleep(1)
+              else:
+                  assert result.returncode == 0, f'Emulator connection lost: {result.stderr.strip()}'
+                  raise AssertionError('Keyboard did not reopen')
+
+          rotation(1)
+          verify_editing(SESSION)
+          adb('shell', 'input', 'text', '-Continued')
+          verify_editing(SESSION + '-Continued')
+          rotation(0)
+          verify_editing(SESSION + '-Continued')
+          print('PASS: visible focused draft, open keyboard, continued editing and text retained in both orientations')
+          PY
       - name: Save synthetic test diagnostics
         if: always()
         shell: bash
@@ -166,6 +333,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: emulator-session-start-diagnostics
+          name: review-diagnostics-${{ matrix.version }}
           path: diagnostics/
           if-no-files-found: ignore
