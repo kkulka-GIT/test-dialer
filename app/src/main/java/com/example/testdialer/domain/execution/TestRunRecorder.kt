@@ -142,19 +142,21 @@ class TestRunRecorder private constructor(
         return currentRun
     }
 
-    fun complete(): TestRun {
+    fun complete(): TestRun = completionSnapshot().also { currentRun = it }
+
+    /** Prepare the final entry without closing a recorder whose write may still fail. */
+    internal fun completionSnapshot(): TestRun {
         requireRunning()
         require(activeStepId == null && activeAttemptId == null) {
             "Active step and attempt must be finished before completing the run"
         }
         val capturedAt = captureNext()
         val entry = newEntry(TimelineEntryKind.RUN_COMPLETED, capturedAt)
-        currentRun = currentRun.copy(
+        return currentRun.copy(
             status = TestRunStatus.COMPLETED,
             completedAtMillis = capturedAt.epochMillis,
             timeline = currentRun.timeline + entry,
         )
-        return currentRun
     }
 
     fun abort(): TestRun {

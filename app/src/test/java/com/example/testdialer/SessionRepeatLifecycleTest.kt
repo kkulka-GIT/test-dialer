@@ -61,7 +61,7 @@ class SessionRepeatLifecycleTest {
             )?.text?.toString(),
         )
 
-        dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
+        dialog.findViewById<android.widget.Button>(R.id.plan_cancel).performClick()
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         assertEquals(SessionRepeatState.Idle, restoredViewModel.state.value)
         controller.pause().stop().destroy()

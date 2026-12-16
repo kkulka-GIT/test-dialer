@@ -582,12 +582,12 @@ class EvolutionWorkflowUiTest {
             com.example.testdialer.domain.ScenarioStepDefinition(stepId, 0, "1. Dane", "Sprawdź parametry", TestAction.Data("https://example.com/file"))), mapOf(stepId to 500000000L))
         val preview = MainActivity::class.java.getDeclaredMethod("showRepeatPlanPreview", com.example.testdialer.active.LocalScenario::class.java).apply { isAccessible = true }
         preview.invoke(activity, plan)
-        ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
+        ShadowAlertDialog.getLatestAlertDialog().findViewById<Button>(R.id.plan_cancel).performClick()
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         val stateField = MainActivity::class.java.getDeclaredField("activeRunState").apply { isAccessible = true }
         assertNull((stateField.get(activity) as com.example.testdialer.active.ActiveRunUiState).active)
         preview.invoke(activity, plan)
-        ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        ShadowAlertDialog.getLatestAlertDialog().findViewById<Button>(R.id.plan_prepare).performClick()
         await { (stateField.get(activity) as com.example.testdialer.active.ActiveRunUiState).active != null }
         val state = stateField.get(activity) as com.example.testdialer.active.ActiveRunUiState
         assertTrue(state.active!!.stored.run.events.isEmpty())
@@ -609,12 +609,12 @@ class EvolutionWorkflowUiTest {
             com.example.testdialer.domain.ScenarioStepDefinition(stepId, 0, "1. Dane", "Podaj ilość", TestAction.Data("https://example.com/file"))), mapOf(stepId to null))
         val preview = MainActivity::class.java.getDeclaredMethod("showRepeatPlanPreview", com.example.testdialer.active.LocalScenario::class.java).apply { isAccessible = true }
         preview.invoke(activity, plan)
-        ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        ShadowAlertDialog.getLatestAlertDialog().findViewById<Button>(R.id.plan_prepare).performClick()
         val stateField = MainActivity::class.java.getDeclaredField("activeRunState").apply { isAccessible = true }
         await { (stateField.get(activity) as com.example.testdialer.active.ActiveRunUiState).active != null }
         val originalId = (stateField.get(activity) as com.example.testdialer.active.ActiveRunUiState).active!!.stored.run.id
         preview.invoke(activity, plan)
-        ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        ShadowAlertDialog.getLatestAlertDialog().findViewById<Button>(R.id.plan_prepare).performClick()
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         assertEquals(originalId, (stateField.get(activity) as com.example.testdialer.active.ActiveRunUiState).active!!.stored.run.id)
         button(activity, activity.getString(R.string.task_open)).performClick()
@@ -638,7 +638,7 @@ class EvolutionWorkflowUiTest {
         ), mapOf(data to 100_000_000L))
         val preview = MainActivity::class.java.getDeclaredMethod("showRepeatPlanPreview", com.example.testdialer.active.LocalScenario::class.java).apply { isAccessible = true }
         preview.invoke(activity, plan)
-        ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_NEUTRAL).performClick()
+        ShadowAlertDialog.getLatestAlertDialog().findViewById<Button>(R.id.plan_save).performClick()
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         val save = ShadowAlertDialog.getLatestAlertDialog()
         val name = views(save.window!!.decorView).filterIsInstance<EditText>().single()
@@ -652,12 +652,13 @@ class EvolutionWorkflowUiTest {
         ShadowAlertDialog.getLatestAlertDialog().listView.performItemClick(null, 0, 0)
         val reopened = ShadowAlertDialog.getLatestAlertDialog()
         assertTrue(views(reopened.window!!.decorView).filterIsInstance<android.widget.TextView>()
-            .any { it.text.toString().contains("100000000 B") })
-        reopened.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            .any { it.text.contains("100000000 B") || it.text.contains("100 MB") })
+        reopened.findViewById<Button>(R.id.plan_prepare).performClick()
         val stateField = MainActivity::class.java.getDeclaredField("activeRunState").apply { isAccessible = true }
         await { (stateField.get(activity) as com.example.testdialer.active.ActiveRunUiState).active != null }
         val active = (stateField.get(activity) as com.example.testdialer.active.ActiveRunUiState).active!!
         assertEquals(2, active.tasks.size)
+        assertEquals(100_000_000L, active.tasks[1].requestedBytes)
         assertTrue(active.tasks.all { it.status == com.example.testdialer.active.ActiveTaskStatus.PENDING })
         assertTrue(active.stored.run.events.isEmpty())
         assertNull(Shadows.shadowOf(activity).nextStartedActivity)
