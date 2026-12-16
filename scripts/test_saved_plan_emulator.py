@@ -17,7 +17,7 @@ DETAILS = (
 PREFS = "shared_prefs/scenario-plans-v1.xml"
 
 
-def seed_plan():
+def seed_plan(step_override=None):
     # Seed only the saved-plan storage. Real plan loading and every later step use the UI.
     steps = [
         {"title": TITLES[0], "type": "SMS", "target": "+12025550101", "message": "Test Zulu"},
@@ -25,6 +25,8 @@ def seed_plan():
          "requiresBytes": True, "bytes": 1000000},
         {"title": TITLES[2], "type": "SMS", "target": "+12025550102", "message": "Test Mango"},
     ]
+    if step_override is not None:
+        steps = step_override
     for step in steps:
         step["instruction"] = "Dane syntetyczne. Nie uruchamiaj uslugi."
     root = ElementTree.Element("map")
@@ -141,5 +143,47 @@ def main():
     print("PASS: the correct SMS form opens with preset recipient and editable text without sending", flush=True)
 
 
+def long_preview():
+    assert adb("shell", "getprop", "ro.kernel.qemu").strip() == "1"
+    assert adb("shell", "settings", "get", "system", "font_scale").strip() == "1.5"
+    assert "Success" in adb("install", "app/build/outputs/apk/debug/app-debug.apk")
+    titles = [f"Próba emulatora {i:02d}: długi opis kroku kontrolnego" for i in range(1, 13)]
+    steps = [{"title": t, "type": "SMS", "target": "+12025550101",
+              "message": "Dane syntetyczne, nie wysyłać"} for t in titles]
+    seed_plan(steps)
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/com.example.testdialer.MainActivity")
+    tap(label("Operacje"))
+    label("Brak aktywnej sesji", scroll=True)
+    tap(label("Wybierz scenariusz", scroll=True))
+    tap(label("Zapisane plany sesji"))
+    tap(label(f"{NAME} · 12 kroków"))
+    tap(label("Pokaż i przygotuj sesję"))
+    label("Plan powtórki")
+    summary = find(lambda n: titles[-1] in n.get("text", ""), "last title in preview")
+    assert [s for s in summary["text"].splitlines() if s in titles] == titles
+
+    def shot(name):
+        png = Path(f"diagnostics/long-preview-{name}.png")
+        with png.open("wb") as file:
+            subprocess.run([*ADB, "exec-out", "screencap", "-p"], stdout=file, check=True, timeout=30)
+        return png.read_bytes()
+
+    top = shot("top")
+    x1, y1, x2, y2 = bounds(find(lambda n: n.get("scrollable") == "true", "scrollable preview"))
+    x, h = (x1 + x2) // 2, y2 - y1
+    assert h > 80
+    for _ in range(12):
+        adb("shell", "input", "swipe", str(x), str(y1 + h * 4 // 5),
+            str(x), str(y1 + h // 5), "430")
+    label("Przygotuj nową sesję")
+    assert shot("bottom") != top, "The preview frame did not change after swipes"
+    tap(label("Anuluj"))
+    label("Brak aktywnej sesji", scroll=True)
+    print("PASS: long preview at 150%, all 12 titles ordered, scroll changed the visible frame, cancel works without starting a session", flush=True)
+
+
 if __name__ == "__main__":
-    main()
+    if os.environ.get("TEST_DIALER_LONG_PREVIEW") == "1":
+        long_preview()
+    else:
+        main()
