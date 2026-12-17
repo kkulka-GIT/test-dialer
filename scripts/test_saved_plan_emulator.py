@@ -51,7 +51,10 @@ def open_saved_preview():
         "saved plan preview with three distinctive steps",
     )["text"]
     assert tuple(sorted(TITLES, key=summary.index)) == TITLES, summary
-    assert f"{TITLES[1]} · 1000000 B" in summary, summary
+    expected_steps = tuple(line for card in zip(TITLES, DETAILS) for line in card)
+    preview_lines = tuple(line for line in summary.splitlines() if line in expected_steps)
+    assert preview_lines == expected_steps, summary
+    assert "fixture=only" not in summary and "Test Zulu" not in summary, summary
     label("Przygotuj nową sesję")
 
 

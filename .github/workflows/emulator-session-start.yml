@@ -2,14 +2,14 @@ name: Test Dialer combined emulator checks
 
 on:
   push:
-    branches: [main, release/main-candidate-20261214, test/combined-session-rotation, ux/scenario-step-list, test/scenario-step-list-large-font]
+    branches: [main, release/main-candidate-20261214, test/combined-session-rotation, ux/scenario-step-list, test/scenario-step-list-large-font, ux/saved-preview-current-base]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: test-dialer-emulator-combined
+  group: test-dialer-emulator-combined-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -27,7 +27,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Build debug APK for this isolated preview check
+        if: github.ref_name == 'ux/saved-preview-current-base'
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+          ./gradlew --no-daemon --console=plain assembleDebug
       - name: Build debug APK and verify existing UI regressions
+        if: github.ref_name != 'ux/saved-preview-current-base'
         run: |
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
           ./gradlew --no-daemon --console=plain assembleDebug testDebugUnitTest --tests '*RunNameDraftLifecycleTest' --tests '*ReportWorkflowUiTest' --tests '*MainActivitySmokeTest' --tests '*RunCompletionUiTest'
@@ -188,6 +194,32 @@ jobs:
           adb -s emulator-5554 shell settings put system font_scale 1.5
           adb -s emulator-5554 shell settings get system font_scale | tr -d '\r' | grep -Fx 1.5
           adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
+          TEST_DIALER_LARGE_FONT=1 python3 scripts/test_saved_plan_emulator.py
+      - name: Verify the preview layout and both actions on a narrow display with enlarged text
+        if: github.ref_name == 'ux/saved-preview-current-base'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          device=(adb -s emulator-5554)
+          original="$("${device[@]}" shell settings get system font_scale | tr -d '\r')"
+          restore() {
+            "${device[@]}" shell wm size reset || true
+            "${device[@]}" shell wm density reset || true
+            if [[ "$original" == "null" ]]; then
+              "${device[@]}" shell settings delete system font_scale
+            else
+              "${device[@]}" shell settings put system font_scale "$original"
+            fi
+          }
+          trap restore EXIT
+          "${device[@]}" shell wm density 160
+          "${device[@]}" shell wm size 320x640
+          "${device[@]}" shell settings put system font_scale 1.5
+          "${device[@]}" shell settings get system font_scale | grep -Fx 1.5
+          "${device[@]}" shell pm clear com.example.testdialer.dev | grep -Fx Success
+          python3 scripts/test_plan_buttons_emulator.py
+          "${device[@]}" shell pm clear com.example.testdialer.dev | grep -Fx Success
           TEST_DIALER_LARGE_FONT=1 python3 scripts/test_saved_plan_emulator.py
       - name: Save synthetic test diagnostics
         if: always()
