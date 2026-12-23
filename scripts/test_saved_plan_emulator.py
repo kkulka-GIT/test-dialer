@@ -45,7 +45,7 @@ def open_saved_preview():
     tap(label("Zapisane plany sesji"))
     tap(label(f"{NAME} · 3 kroków"))
     tap(label("Pokaż i przygotuj sesję"))
-    label("Plan powtórki")
+    label("Zapisany plan")
     summary = find(
         lambda n: all(t in n.get("text", "") for t in (NAME, *TITLES)),
         "saved plan preview with three distinctive steps",
@@ -55,7 +55,10 @@ def open_saved_preview():
     preview_lines = tuple(line for line in summary.splitlines() if line in expected_steps)
     assert preview_lines == expected_steps, summary
     assert "fixture=only" not in summary and "Test Zulu" not in summary, summary
+    assert "Zapisanie kopii nie zmienia oryginału." in summary, summary
+    assert "poprzedniej sesji" not in summary, summary
     label("Przygotuj nową sesję")
+    label("Zapisz kopię planu")
 
 
 def visible_step_details():
@@ -101,6 +104,26 @@ def main():
     label("Rozpocznij pustą sesję", scroll=True)
     assert not any(n.get("text") == "Zakończ sesję" for n in nodes())
     print("PASS: saved plan cancel left no active session", flush=True)
+
+    if os.environ.get("TEST_DIALER_LARGE_FONT") != "1":
+        original = json.loads(ElementTree.fromstring(adb("shell", "run-as", PACKAGE, "cat", PREFS)).find("string").text)[0]
+        open_saved_preview()
+        tap(label("Zapisz kopię planu"))
+        field = find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == NAME,
+                     "copy plan name field")
+        tap(field)
+        adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+        adb("shell", "input", "text", "-CI")
+        label(NAME + "-CI")
+        tap(label("Zapisz"))
+        label("Brak aktywnej sesji", scroll=True)
+        items = json.loads(ElementTree.fromstring(adb("shell", "run-as", PACKAGE, "cat", PREFS)).find("string").text)
+        assert len(items) == 2, items
+        assert items[0] == original, "Copy changed the original"
+        assert items[1]["name"] == NAME + "-CI", items
+        assert items[1]["id"] != original["id"], items
+        assert items[1]["steps"] == original["steps"], "Copy changed ordered steps or parameters"
+        print("PASS: copying the saved plan preserved the original and every step parameter without an active session", flush=True)
 
     open_saved_preview()
     tap(label("Przygotuj nową sesję"))
