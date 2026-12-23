@@ -20,7 +20,7 @@ def main():
     tap(label("Zapisane plany sesji"))
     tap(label(f"{NAME} · 3 kroków"))
     tap(label("Pokaż i przygotuj sesję"))
-    label("Plan powtórki")
+    label("Zapisany plan")
     path = Path("diagnostics/preview-actions.png")
     path.parent.mkdir(exist_ok=True)
     with path.open("wb") as file:
@@ -29,7 +29,7 @@ def main():
     target = int(48 * density / 160)
     snapshot = nodes()
     last_bottom = 0
-    for name in ("Przygotuj nową sesję", "Zapisz plan", "Anuluj"):
+    for name in ("Przygotuj nową sesję", "Zapisz kopię planu", "Anuluj"):
         matches = [n for n in snapshot if n.get("text") == name and n.get("clickable") == "true"]
         assert len(matches) == 1, f"Missing or duplicate button: {name}"
         x1, y1, x2, y2 = bounds(matches[0])

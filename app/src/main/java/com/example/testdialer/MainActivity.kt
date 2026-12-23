@@ -1911,15 +1911,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun showRepeatPlanPreview(plan: com.example.testdialer.active.LocalScenario) {
+    private fun showRepeatPlanPreview(plan: com.example.testdialer.active.LocalScenario) =
+        showPlanPreview(plan, saved = false)
+
+    private fun showPlanPreview(plan: com.example.testdialer.active.LocalScenario, saved: Boolean) {
         val summary = plan.steps.mapIndexed { index, step ->
             val detail = stepParameterSummary(index + 1, step.action, plan.dataAmounts[step.id])
             "${step.title}\n$detail"
         }.joinToString("\n\n")
-        sessionRepeatDialog = AlertDialog.Builder(this).setTitle("Plan powtórki")
+        sessionRepeatDialog = AlertDialog.Builder(this)
+            .setTitle(if (saved) R.string.plan_saved_title else R.string.plan_repeat_title)
             .setView(com.example.testdialer.ui.planPreviewView(
                 this,
-                getString(R.string.plan_preview_description, plan.name, summary),
+                getString(if (saved) R.string.plan_saved_description else R.string.plan_preview_description, plan.name, summary),
                 prepare = {
                     sessionRepeatDialog?.dismiss()
                     sessionRepeatViewModel.dismiss()
@@ -1933,20 +1937,21 @@ class MainActivity : ComponentActivity() {
                 save = {
                     sessionRepeatDialog?.dismiss()
                     sessionRepeatViewModel.dismiss()
-                    saveScenarioPlan(plan)
+                    saveScenarioPlan(plan, saved)
                 },
                 cancel = { sessionRepeatDialog?.cancel() },
+                saveLabel = if (saved) R.string.plan_save_copy else R.string.plan_save,
             ))
             .setOnCancelListener { sessionRepeatViewModel.dismiss() }
             .create()
             .also { it.show() }
     }
 
-    private fun saveScenarioPlan(plan: com.example.testdialer.active.LocalScenario) {
+    private fun saveScenarioPlan(plan: com.example.testdialer.active.LocalScenario, copy: Boolean) {
         val input = createOptionalInput("Nazwa planu").apply {
             setText(plan.name); filters = arrayOf(android.text.InputFilter.LengthFilter(80))
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Zapisz plan sesji").setView(input)
+        val dialog = AlertDialog.Builder(this).setTitle(if (copy) R.string.plan_save_copy else R.string.plan_save_title).setView(input)
             .setPositiveButton("Zapisz", null).setNegativeButton("Anuluj", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -1975,7 +1980,7 @@ class MainActivity : ComponentActivity() {
                     .setItems(arrayOf("Pokaż i przygotuj sesję", "Usuń plan")) { _, choice ->
                         if (choice == 0) {
                             if (repeatPreparationBlocked()) templateTransferMessage("Najpierw zakończ bieżącą sesję lub test.")
-                            else runCatching { scenarioPlans.instantiate(saved.id) }.fold(::showRepeatPlanPreview) { templateTransferMessage(it.message ?: "Plan jest niedostępny") }
+                            else runCatching { scenarioPlans.instantiate(saved.id) }.fold({ showPlanPreview(it, saved = true) }) { templateTransferMessage(it.message ?: "Plan jest niedostępny") }
                         } else AlertDialog.Builder(this).setTitle("Usunąć plan ${saved.name}?")
                             .setMessage("Historia wykonanych sesji pozostanie zachowana.")
                             .setPositiveButton("Usuń") { _, _ -> templateTransferMessage(if (scenarioPlans.delete(saved.id)) "Plan usunięty" else "Nie udało się usunąć planu") }

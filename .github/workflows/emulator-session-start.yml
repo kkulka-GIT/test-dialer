@@ -2,7 +2,7 @@ name: Test Dialer combined emulator checks
 
 on:
   push:
-    branches: [main, release/main-candidate-20261214, test/combined-session-rotation, ux/scenario-step-list, test/scenario-step-list-large-font]
+    branches: [main, release/main-candidate-20261214, test/combined-session-rotation, ux/scenario-step-list, test/scenario-step-list-large-font, ux/distinguish-saved-plan-20261221]
   workflow_dispatch:
 
 permissions:
@@ -30,7 +30,7 @@ jobs:
       - name: Build debug APK and verify existing UI regressions
         run: |
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
-          ./gradlew --no-daemon --console=plain assembleDebug testDebugUnitTest --tests '*RunNameDraftLifecycleTest' --tests '*ReportWorkflowUiTest' --tests '*MainActivitySmokeTest' --tests '*RunCompletionUiTest'
+          ./gradlew --no-daemon --console=plain assembleDebug testDebugUnitTest --tests '*RunNameDraftLifecycleTest' --tests '*ReportWorkflowUiTest' --tests '*MainActivitySmokeTest' --tests '*RunCompletionUiTest' --tests '*EvolutionWorkflowUiTest'
       - name: Start an isolated Android emulator
         shell: bash
         run: |
@@ -178,7 +178,7 @@ jobs:
           print('PASS: visible focused draft, open keyboard, continued editing and text retained in both orientations')
           PY
       - name: Verify the saved plan with enlarged system text
-        if: github.ref_name == 'test/scenario-step-list-large-font'
+        if: github.ref_name == 'test/scenario-step-list-large-font' || github.ref_name == 'ux/distinguish-saved-plan-20261221'
         shell: bash
         run: |
           set -euo pipefail

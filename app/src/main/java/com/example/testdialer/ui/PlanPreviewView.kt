@@ -17,6 +17,7 @@ internal fun planPreviewView(
     prepare: () -> Unit,
     save: () -> Unit,
     cancel: () -> Unit,
+    saveLabel: Int = R.string.plan_save,
 ): View {
     val config = context.resources.configuration
     val palette = UiPalette(context)
@@ -53,7 +54,7 @@ internal fun planPreviewView(
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) })
     }
     action(R.id.plan_prepare, R.string.plan_prepare, prepare)
-    action(R.id.plan_save, R.string.plan_save, save)
+    action(R.id.plan_save, saveLabel, save)
     action(R.id.plan_cancel, R.string.plan_cancel, cancel)
     return if (scrollAll) ScrollView(context).apply { addView(content) } else content
 }
