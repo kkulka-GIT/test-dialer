@@ -38,6 +38,34 @@ class ScenarioPlanStoreTest {
         assertTrue(first.steps.map { it.id }.toSet().intersect(second.steps.map { it.id }.toSet()).isEmpty())
     }
 
+    @Test fun `copy name is unique even with different case and repeated copies`() {
+        val store = ScenarioPlanStore(context)
+        val source = LocalScenario("one", "Plan", listOf(ScenarioStepDefinition(StepId("v"), 0, "Voice", "Call", TestAction.Voice("123"))))
+        assertTrue(store.save("Plan", source))
+        val original = store.list().single()
+        assertEquals("Plan – kopia", store.suggestCopyName("Plan"))
+        assertTrue(store.save("PLAN – KOPIA", source))
+        assertEquals("Plan – kopia 2", store.suggestCopyName("Plan"))
+        assertTrue(store.save("Plan – kopia 2", source))
+        assertEquals("Plan – kopia 3", store.suggestCopyName("Plan"))
+        assertEquals(original, store.list().first())
+    }
+
+    @Test fun `copy name fits length limit and does not split a surrogate pair`() {
+        val store = ScenarioPlanStore(context)
+        val sourceName = "a".repeat(71) + "😀" + "b".repeat(7)
+        val source = LocalScenario("one", sourceName, listOf(ScenarioStepDefinition(StepId("v"), 0, "Voice", "Call", TestAction.Voice("123"))))
+        assertTrue(store.save(sourceName, source))
+        val first = store.suggestCopyName(sourceName)
+        assertEquals("a".repeat(71) + " – kopia", first)
+        assertTrue(first.length <= 80)
+        assertTrue(store.save(first, source))
+        val second = store.suggestCopyName(sourceName)
+        assertTrue(second.length <= 80)
+        assertTrue(second.endsWith(" – kopia 2"))
+        assertNotEquals(first, second)
+    }
+
     @Test fun `invalid and oversized plans do not mutate storage`() {
         val store = ScenarioPlanStore(context)
         val one = LocalScenario("one", "One", listOf(ScenarioStepDefinition(StepId("v"), 0, "Voice", "Call", TestAction.Voice("123"))))

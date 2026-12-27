@@ -109,21 +109,26 @@ def main():
         original = json.loads(ElementTree.fromstring(adb("shell", "run-as", PACKAGE, "cat", PREFS)).find("string").text)[0]
         open_saved_preview()
         tap(label("Zapisz kopię planu"))
-        field = find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == NAME,
-                     "copy plan name field")
-        tap(field)
-        adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
-        adb("shell", "input", "text", "-CI")
-        label(NAME + "-CI")
+        copy_name = NAME + " – kopia"
+        find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == copy_name,
+             "automatically suggested copy name")
         tap(label("Zapisz"))
         label("Brak aktywnej sesji", scroll=True)
         items = json.loads(ElementTree.fromstring(adb("shell", "run-as", PACKAGE, "cat", PREFS)).find("string").text)
         assert len(items) == 2, items
         assert items[0] == original, "Copy changed the original"
-        assert items[1]["name"] == NAME + "-CI", items
+        assert items[1]["name"] == copy_name, items
         assert items[1]["id"] != original["id"], items
         assert items[1]["steps"] == original["steps"], "Copy changed ordered steps or parameters"
-        print("PASS: copying the saved plan preserved the original and every step parameter without an active session", flush=True)
+        open_saved_preview()
+        tap(label("Zapisz kopię planu"))
+        find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == NAME + " – kopia 2",
+             "second automatically suggested copy name")
+        tap(label("Anuluj"))
+        label("Brak aktywnej sesji", scroll=True)
+        after_cancel = json.loads(ElementTree.fromstring(adb("shell", "run-as", PACKAGE, "cat", PREFS)).find("string").text)
+        assert after_cancel == items, "Cancel altered saved plans"
+        print("PASS: unique automatic copy names, cancelled second copy, original and every step parameter preserved", flush=True)
 
     open_saved_preview()
     tap(label("Przygotuj nową sesję"))
