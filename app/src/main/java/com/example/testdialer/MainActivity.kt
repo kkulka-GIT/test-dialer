@@ -1949,7 +1949,8 @@ class MainActivity : ComponentActivity() {
 
     private fun saveScenarioPlan(plan: com.example.testdialer.active.LocalScenario, copy: Boolean) {
         val input = createOptionalInput("Nazwa planu").apply {
-            setText(plan.name); filters = arrayOf(android.text.InputFilter.LengthFilter(80))
+            filters = arrayOf(android.text.InputFilter.LengthFilter(80))
+            setText(if (copy) scenarioPlans.suggestCopyName(plan.name) else plan.name)
         }
         val dialog = AlertDialog.Builder(this).setTitle(if (copy) R.string.plan_save_copy else R.string.plan_save_title).setView(input)
             .setPositiveButton("Zapisz", null).setNegativeButton("Anuluj", null).create()

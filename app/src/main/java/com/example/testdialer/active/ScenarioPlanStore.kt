@@ -20,6 +20,20 @@ class ScenarioPlanStore(context: Context) {
         (0 until array.length()).mapNotNull { index -> runCatching { decode(array.getJSONObject(index)) }.getOrNull() }
     }.getOrDefault(emptyList())
 
+    /** Prefill a distinct copy name without changing storage or the original plan. */
+    fun suggestCopyName(sourceName: String): String {
+        val existingNames = list().map { it.name.trim() }
+        val base = sourceName.trim()
+        for (number in 1..MAX_PLANS + 1) {
+            val suffix = if (number == 1) " – kopia" else " – kopia $number"
+            val prefix = base.take(80 - suffix.length)
+                .dropLastWhile { Character.isHighSurrogate(it) }.trimEnd()
+            val candidate = prefix + suffix
+            if (existingNames.none { it.equals(candidate, ignoreCase = true) }) return candidate
+        }
+        error("Nie można zaproponować nazwy kopii.")
+    }
+
     fun save(name: String, source: LocalScenario): Boolean = synchronized(preferences) {
         val items = list()
         require(items.size < MAX_PLANS) { "Zapisano już $MAX_PLANS planów. Usuń niepotrzebny plan." }
