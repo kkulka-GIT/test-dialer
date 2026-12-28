@@ -130,6 +130,37 @@ def main():
         assert after_cancel == items, "Cancel altered saved plans"
         print("PASS: unique automatic copy names, cancelled second copy, original and every step parameter preserved", flush=True)
 
+        # Edit a fresh detached copy from the original, then verify exact persisted bytes.
+        tap(label("Wybierz scenariusz", scroll=True))
+        tap(label("Zapisane plany sesji"))
+        tap(label(f"{NAME} · 3 kroków"))
+        tap(label("Edytuj parametry kopii"))
+        find(lambda n: n.get("text") == "Edytuj parametry kopii", "copy editor title")
+        tap(find(lambda n: TITLES[0] in n.get("text", "") and "Krok 1" in n.get("text", ""),
+                 "first editable step", scroll=True))
+        body = find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == "Test Zulu",
+                    "prefilled SMS content", scroll=True)
+        tap(body)
+        adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+        adb("shell", "input", "text", "-CI")
+        find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == "Test Zulu-CI",
+             "edited SMS content")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        tap(label("Zastosuj w kopii", scroll=True))
+        tap(label("Zapisz kopię planu"))
+        find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == NAME + " – kopia 2",
+             "suggested edited copy name")
+        tap(label("Zapisz"))
+        label("Brak aktywnej sesji", scroll=True)
+        changed = json.loads(ElementTree.fromstring(adb("shell", "run-as", PACKAGE, "cat", PREFS)).find("string").text)
+        assert len(changed) == 3 and changed[:2] == items, changed
+        assert changed[2]["name"] == NAME + " – kopia 2" and changed[2]["id"] not in [i["id"] for i in items]
+        expected_edited = json.loads(json.dumps(original["steps"]))
+        expected_edited[0]["message"] = "Test Zulu-CI"
+        assert changed[2]["steps"] == expected_edited, changed[2]["steps"]
+        print("PASS: edited copy has new SMS parameter, original and previous copy unchanged, no active session", flush=True)
+
+
     open_saved_preview()
     tap(label("Przygotuj nową sesję"))
     label(NAME, scroll=True)

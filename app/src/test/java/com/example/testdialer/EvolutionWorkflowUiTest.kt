@@ -698,6 +698,68 @@ class EvolutionWorkflowUiTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun `copy parameter editor saves changes only to a new plan and cancels safely`() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        val voice = com.example.testdialer.domain.StepId("v")
+        val sms = com.example.testdialer.domain.StepId("s")
+        val data = com.example.testdialer.domain.StepId("d")
+        val plan = com.example.testdialer.active.LocalScenario("edit-copy", "Oryginał", listOf(
+            com.example.testdialer.domain.ScenarioStepDefinition(voice, 0, "Telefon", "Test", TestAction.Voice("123")),
+            com.example.testdialer.domain.ScenarioStepDefinition(sms, 1, "SMS", "Test", TestAction.Sms("456", "Stara treść")),
+            com.example.testdialer.domain.ScenarioStepDefinition(data, 2, "Dane", "Test", TestAction.Data("https://example.invalid/a"))
+        ), mapOf(data to 1_000_000L))
+        val store = com.example.testdialer.active.ScenarioPlanStore(context)
+        assertTrue(store.save("Oryginał", plan))
+        val original = store.list().single()
+        val show = MainActivity::class.java.getDeclaredMethod("showScenarioPlans").apply { isAccessible = true }
+        fun latest() = ShadowAlertDialog.getLatestAlertDialog()
+        fun choose(position: Int) { latest().listView.performItemClick(null, position, position) }
+        fun openEditor() { show.invoke(activity); choose(0); choose(2) }
+        fun fields() = views(latest().window!!.decorView).filterIsInstance<EditText>().toList()
+        fun accept() { latest().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick() }
+        fun cancel() { latest().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick() }
+        openEditor()
+        choose(0)
+        fields().single().setText("999")
+        cancel()
+        choose(1)
+        fields()[0].setText("789")
+        fields()[1].setText("Nowa treść")
+        accept()
+        choose(2)
+        fields()[0].setText("https://example.invalid/b")
+        fields()[1].setText("0")
+        accept()
+        assertNotNull(fields()[1].error)
+        assertEquals(listOf(original), store.list())
+        fields()[1].setText("2000000")
+        accept()
+        accept()
+        assertEquals("Oryginał – kopia", fields().single().text.toString())
+        accept()
+        val entries = store.list()
+        assertEquals(2, entries.size)
+        assertEquals(original, entries[0])
+        val copy = entries[1]
+        assertNotEquals(original.id, copy.id)
+        assertEquals(listOf("Telefon", "SMS", "Dane"), copy.scenario.steps.map { it.title })
+        assertEquals(listOf(TestAction.Voice("123"), TestAction.Sms("789", "Nowa treść"),
+            TestAction.Data("https://example.invalid/b")), copy.scenario.steps.map { it.action })
+        assertEquals(2_000_000L, copy.scenario.dataAmounts[copy.scenario.steps[2].id])
+        openEditor()
+        choose(0)
+        fields().single().setText("987")
+        accept()
+        cancel()
+        assertEquals(entries, store.list())
+        val state = MainActivity::class.java.getDeclaredField("activeRunState").apply { isAccessible = true }
+            .get(activity) as com.example.testdialer.active.ActiveRunUiState
+        assertNull(state.active)
+        assertNull(Shadows.shadowOf(activity).nextStartedActivity)
+        controller.pause().stop().destroy()
+    }
+
     private fun getRegisterState(activity: MainActivity) = MainActivity::class.java.getDeclaredField("registerState").apply { isAccessible = true }.get(activity) as com.example.testdialer.register.RegisterUiState
     private fun setRegisterState(activity: MainActivity, state: com.example.testdialer.register.RegisterUiState) {
         MainActivity::class.java.getDeclaredField("registerState").apply { isAccessible = true; set(activity, state) }

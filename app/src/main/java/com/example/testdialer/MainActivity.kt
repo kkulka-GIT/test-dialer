@@ -1965,6 +1965,90 @@ class MainActivity : ComponentActivity() {
         dialog.show()
     }
 
+    /** This screen only edits a detached draft. No session or stored plan changes until Save. */
+    private fun showCopyParameterEditor(draft: LocalScenario) {
+        val choices = draft.steps.mapIndexed { index, step ->
+            "${index + 1}. ${step.title}\n${stepParameterSummary(index + 1, step.action, draft.dataAmounts[step.id])}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Edytuj parametry kopii")
+            .setItems(choices.toTypedArray()) { _, index -> editCopyStep(draft, index) }
+            .setPositiveButton("Zapisz kopię planu") { _, _ -> saveScenarioPlan(draft, copy = true) }
+            .setNegativeButton("Anuluj", null)
+            .show()
+    }
+
+    private fun editCopyStep(draft: LocalScenario, index: Int) {
+        val step = draft.steps[index]
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dimen(16), dimen(8), dimen(16), dimen(12))
+        }
+        fun field(label: String, value: String, type: Int, limit: Int): EditText =
+            createOptionalInput(label).apply {
+                inputType = type
+                filters = arrayOf(android.text.InputFilter.LengthFilter(limit))
+                setText(value)
+                if (type == InputType.TYPE_CLASS_PHONE || type == InputType.TYPE_CLASS_NUMBER ||
+                    type == (InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)) setSingleLine(true)
+                panel.addView(createInputLabel(this))
+                panel.addView(this)
+            }
+
+        val action = step.action
+        val target = when (action) {
+            is TestAction.Voice -> field("Numer telefonu", action.destination, InputType.TYPE_CLASS_PHONE, 500)
+            is TestAction.Sms -> field("Odbiorca SMS", action.destination, InputType.TYPE_CLASS_PHONE, 500)
+            is TestAction.Data -> field("Adres danych", action.target, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, 2000)
+        }
+        val message = (action as? TestAction.Sms)?.let {
+            field("Treść SMS", it.message.orEmpty(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, 10000)
+        }
+        val amount = if (action is TestAction.Data) {
+            panel.addView(createBodyText("Limit danych w bajtach (1–1 000 000 000). Puste pole: ustaw w formularzu testu."))
+            field("Limit danych (B)", draft.dataAmounts[step.id]?.toString().orEmpty(), InputType.TYPE_CLASS_NUMBER, 10)
+        } else null
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Krok ${index + 1} · ${step.title}")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setPositiveButton("Zastosuj w kopii", null)
+            .setNegativeButton("Wróć bez zmiany") { _, _ -> showCopyParameterEditor(draft) }
+            .setOnCancelListener { showCopyParameterEditor(draft) }
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = target.text.toString()
+                if (value.isBlank()) { target.error = "Podaj wartość"; return@setOnClickListener }
+                val amounts = draft.dataAmounts.toMutableMap()
+                val updated = when (action) {
+                    is TestAction.Voice -> TestAction.Voice(value)
+                    is TestAction.Sms -> {
+                        val body = requireNotNull(message).text.toString()
+                        TestAction.Sms(value, if (body == action.message.orEmpty()) action.message else body)
+                    }
+                    is TestAction.Data -> {
+                        val input = requireNotNull(amount)
+                        val raw = input.text.toString()
+                        if (raw.isBlank()) {
+                            if (amounts.containsKey(step.id)) amounts[step.id] = null
+                        } else {
+                            val parsed = runCatching { com.example.testdialer.data.DataVolume.parse(raw, "B") }
+                                .getOrElse { input.error = it.message; return@setOnClickListener }
+                            amounts[step.id] = parsed
+                        }
+                        TestAction.Data(value)
+                    }
+                }
+                val steps = draft.steps.mapIndexed { i, previous ->
+                    if (i == index) previous.copy(action = updated) else previous
+                }
+                dialog.dismiss()
+                showCopyParameterEditor(draft.copy(steps = steps, dataAmounts = amounts.toMap()))
+            }
+        }
+        dialog.show()
+    }
+
     private fun showScenarioPlans() {
         val items = scenarioPlans.list()
         if (items.isEmpty()) {
@@ -1978,10 +2062,13 @@ class MainActivity : ComponentActivity() {
             .setItems(items.map { "${it.name} · ${it.scenario.steps.size} kroków" }.toTypedArray()) { _, index ->
                 val saved = items[index]
                 AlertDialog.Builder(this).setTitle(saved.name)
-                    .setItems(arrayOf("Pokaż i przygotuj sesję", "Usuń plan")) { _, choice ->
+                    .setItems(arrayOf("Pokaż i przygotuj sesję", "Usuń plan", "Edytuj parametry kopii")) { _, choice ->
                         if (choice == 0) {
                             if (repeatPreparationBlocked()) templateTransferMessage("Najpierw zakończ bieżącą sesję lub test.")
                             else runCatching { scenarioPlans.instantiate(saved.id) }.fold({ showPlanPreview(it, saved = true) }) { templateTransferMessage(it.message ?: "Plan jest niedostępny") }
+                        } else if (choice == 2) {
+                            if (repeatPreparationBlocked()) templateTransferMessage("Najpierw zakończ bieżącą sesję lub test.")
+                            else runCatching { scenarioPlans.instantiate(saved.id) }.fold({ showCopyParameterEditor(it) }) { templateTransferMessage(it.message ?: "Plan jest niedostępny") }
                         } else AlertDialog.Builder(this).setTitle("Usunąć plan ${saved.name}?")
                             .setMessage("Historia wykonanych sesji pozostanie zachowana.")
                             .setPositiveButton("Usuń") { _, _ -> templateTransferMessage(if (scenarioPlans.delete(saved.id)) "Plan usunięty" else "Nie udało się usunąć planu") }
