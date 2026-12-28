@@ -714,7 +714,7 @@ class EvolutionWorkflowUiTest {
         val original = store.list().single()
         val show = MainActivity::class.java.getDeclaredMethod("showScenarioPlans").apply { isAccessible = true }
         fun latest() = ShadowAlertDialog.getLatestAlertDialog()
-        fun choose(position: Int) { latest().listView.performItemClick(null, position, position) }
+        fun choose(position: Int) { latest().listView.performItemClick(null, position, position.toLong()) }
         fun openEditor() { show.invoke(activity); choose(0); choose(2) }
         fun fields() = views(latest().window!!.decorView).filterIsInstance<EditText>().toList()
         fun accept() { latest().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick() }
