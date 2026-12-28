@@ -713,12 +713,29 @@ class EvolutionWorkflowUiTest {
         assertTrue(store.save("Oryginał", plan))
         val original = store.list().single()
         val show = MainActivity::class.java.getDeclaredMethod("showScenarioPlans").apply { isAccessible = true }
-        fun latest() = ShadowAlertDialog.getLatestAlertDialog()
-        fun choose(position: Int) { latest().listView.performItemClick(null, position, position.toLong()) }
+        fun latest(): android.app.AlertDialog {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            return requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        }
+        fun choose(position: Int) {
+            val dialog = latest()
+            val titleId = android.content.res.Resources.getSystem().getIdentifier("alertTitle", "id", "android")
+            val title = dialog.findViewById<android.widget.TextView>(titleId)?.text
+            val list = requireNotNull(dialog.listView) { "Expected list in dialog: $title" }
+            assertTrue("No row $position in dialog: $title", position < list.count)
+            assertTrue(list.performItemClick(null, position, position.toLong()))
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
         fun openEditor() { show.invoke(activity); choose(0); choose(2) }
         fun fields() = views(latest().window!!.decorView).filterIsInstance<EditText>().toList()
-        fun accept() { latest().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick() }
-        fun cancel() { latest().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick() }
+        fun accept() {
+            latest().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        fun cancel() {
+            latest().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
         openEditor()
         choose(0)
         fields().single().setText("999")
