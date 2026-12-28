@@ -23,20 +23,20 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: test-dialer-stable-apk
-          run-id: 51952709122
+          run-id: 52224517901
           github-token: ${{ github.token }}
           path: old-apk
       - name: Verify installed baseline matches the previous delivered APK
-        run: echo 'c857091722c21fe724798bb11e60dbc377ad9df5e11d2e3b7fe2a76dd45acee5  old-apk/Test-Dialer-126201.apk' | sha256sum -c
+        run: echo '8c823a4c84376f36d2529cf2fff16e3e12c93b906fc440a1b606782f5cabaa89  old-apk/Test-Dialer-126302.apk' | sha256sum -c
       - name: Fetch candidate signed main APK
         uses: actions/download-artifact@v4
         with:
           name: test-dialer-stable-apk
-          run-id: 52224517901
+          run-id: 52266281975
           github-token: ${{ github.token }}
           path: candidate-apk
       - name: Verify the exact candidate APK
-        run: echo '8c823a4c84376f36d2529cf2fff16e3e12c93b906fc440a1b606782f5cabaa89  candidate-apk/Test-Dialer-126302.apk' | sha256sum -c
+        run: echo '296cdc270a81588b63fca472c85c535e4e25357a18932221448b5e1b70795e14  candidate-apk/Test-Dialer-126401.apk' | sha256sum -c
       - name: Start an isolated Android emulator
         shell: bash
         run: |
@@ -139,7 +139,7 @@ jobs:
                   time.sleep(1)
               raise AssertionError(f'Named session {SESSION!r} not visible in Register after scrolling')
 
-          result = adb('install', 'old-apk/Test-Dialer-126201.apk')
+          result = adb('install', 'old-apk/Test-Dialer-126302.apk')
           assert 'Success' in result.stdout, result.stdout
           launch()
           tap_label('Operacje')
