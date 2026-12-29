@@ -777,6 +777,68 @@ class EvolutionWorkflowUiTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun `saved plan individual preview shows ordered safe details and changes nothing`() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        val voice = com.example.testdialer.domain.StepId("v-preview")
+        val sms = com.example.testdialer.domain.StepId("s-preview")
+        val data = com.example.testdialer.domain.StepId("d-preview")
+        val plan = com.example.testdialer.active.LocalScenario("preview-only", "Plan podglądu", listOf(
+            com.example.testdialer.domain.ScenarioStepDefinition(voice, 0, "Telefon", "Test", TestAction.Voice("123")),
+            com.example.testdialer.domain.ScenarioStepDefinition(sms, 1, "SMS", "Test", TestAction.Sms("456", "Przykładowa treść")),
+            com.example.testdialer.domain.ScenarioStepDefinition(data, 2, "Dane", "Test", TestAction.Data("https://example.invalid/a?fixture=secret"))
+        ), mapOf(data to 1_000_000L))
+        val store = com.example.testdialer.active.ScenarioPlanStore(context)
+        assertTrue(store.save("Plan podglądu", plan))
+        val before = store.list()
+        val show = MainActivity::class.java.getDeclaredMethod("showScenarioPlans").apply { isAccessible = true }
+        fun latest(): android.app.AlertDialog {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            return requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        }
+        fun choose(position: Int) {
+            val list = requireNotNull(latest().listView)
+            assertTrue(position < list.count)
+            assertTrue(list.performItemClick(null, position, position.toLong()))
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        val titleId = android.content.res.Resources.getSystem().getIdentifier("alertTitle", "id", "android")
+        show.invoke(activity)
+        choose(0)
+        choose(3)
+        val titles = listOf("1. Telefon", "2. SMS", "3. Dane")
+        fun verifyList() {
+            assertEquals("Podgląd pojedynczych kroków", latest().findViewById<android.widget.TextView>(titleId).text.toString())
+            assertEquals(titles, (0 until latest().listView.count).map { latest().listView.adapter.getItem(it).toString() })
+        }
+        verifyList()
+        val expected = listOf("123", "456", "example.invalid")
+        for (i in 0..2) {
+            choose(i)
+            val dialog = latest()
+            assertEquals("Krok ${i + 1} z 3", dialog.findViewById<android.widget.TextView>(titleId).text.toString())
+            val message = dialog.findViewById<android.widget.TextView>(android.R.id.message).text.toString()
+            assertTrue(message.contains(expected[i]))
+            assertTrue(message.contains("Tylko podgląd"))
+            assertFalse(message.contains("fixture=secret"))
+            assertFalse(message.contains("Przykładowa treść"))
+            if (i == 2) assertTrue(message.contains("1 MB"))
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            verifyList()
+        }
+        choose(1)
+        latest().cancel()
+        verifyList()
+        latest().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(before, store.list())
+        val state = MainActivity::class.java.getDeclaredField("activeRunState").apply { isAccessible = true }
+            .get(activity) as com.example.testdialer.active.ActiveRunUiState
+        assertNull(state.active)
+        assertNull(Shadows.shadowOf(activity).nextStartedActivity)
+        controller.pause().stop().destroy()
+    }
+
     private fun getRegisterState(activity: MainActivity) = MainActivity::class.java.getDeclaredField("registerState").apply { isAccessible = true }.get(activity) as com.example.testdialer.register.RegisterUiState
     private fun setRegisterState(activity: MainActivity, state: com.example.testdialer.register.RegisterUiState) {
         MainActivity::class.java.getDeclaredField("registerState").apply { isAccessible = true; set(activity, state) }

@@ -2,6 +2,8 @@
 import json
 import os
 import subprocess
+import sys
+import time
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -61,6 +63,26 @@ def open_saved_preview():
     label("Zapisz kopię planu")
 
 
+def verify_individual_preview():
+    before = adb("shell", "run-as", PACKAGE, "cat", PREFS)
+    tap(label("Wybierz scenariusz", scroll=True))
+    tap(label("Zapisane plany sesji"))
+    tap(label(f"{NAME} · 3 kroków"))
+    tap(label("Podgląd pojedynczych kroków", scroll=True))
+    for i, (title, detail) in enumerate(zip(TITLES, DETAILS), 1):
+        tap(label(f"{i}. {title}", scroll=True))
+        label(f"Krok {i} z 3")
+        body = find(lambda n: all(t in n.get("text", "") for t in (title, detail, "Tylko podgląd")),
+                    f"read-only detail {i}", scroll=True)["text"]
+        assert "fixture=only" not in body and "Test Zulu" not in body, body
+        tap(label("Wróć do listy kroków", scroll=True))
+    tap(label("Zamknij podgląd", scroll=True))
+    label("Brak aktywnej sesji", scroll=True)
+    assert adb("shell", "run-as", PACKAGE, "cat", PREFS) == before
+    print("PASS: individual preview shows three ordered steps, returns to list and preserves plan, no session",
+          flush=True)
+
+
 def visible_step_details():
     # Start above all cards; only pan down, with overlapping viewports. An exact title
     # identifies one card even when successive snapshots contain the same visible card.
@@ -104,6 +126,7 @@ def main():
     label("Rozpocznij pustą sesję", scroll=True)
     assert not any(n.get("text") == "Zakończ sesję" for n in nodes())
     print("PASS: saved plan cancel left no active session", flush=True)
+    verify_individual_preview()
 
     if os.environ.get("TEST_DIALER_LARGE_FONT") != "1":
         original = json.loads(ElementTree.fromstring(adb("shell", "run-as", PACKAGE, "cat", PREFS)).find("string").text)[0]
@@ -200,5 +223,52 @@ def main():
     print("PASS: the correct SMS form opens with preset recipient and editable text without sending", flush=True)
 
 
+def diagnose_copy_editor_rotation():
+    assert adb("shell", "getprop", "ro.kernel.qemu").strip() == "1"
+    assert "Success" in adb("install", "app/build/outputs/apk/debug/app-debug.apk")
+    adb("shell", "wm", "user-rotation", "lock", "0")
+    seed_plan()
+    original = adb("shell", "run-as", PACKAGE, "cat", PREFS)
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/com.example.testdialer.MainActivity")
+    tap(label("Operacje"))
+    label("Brak aktywnej sesji", scroll=True)
+    tap(label("Wybierz scenariusz", scroll=True))
+    tap(label("Zapisane plany sesji"))
+    tap(label(f"{NAME} · 3 kroków"))
+    tap(label("Edytuj parametry kopii"))
+    tap(find(lambda n: TITLES[0] in n.get("text", "") and "Krok 1" in n.get("text", ""),
+             "first editable step", scroll=True))
+    body = find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == "Test Zulu",
+                "prefilled SMS content", scroll=True)
+    tap(body)
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+    adb("shell", "input", "text", "-ROT")
+    find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == "Test Zulu-ROT",
+         "unsaved copy editor draft")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    try:
+        adb("shell", "wm", "user-rotation", "lock", "1")
+        deadline = time.monotonic() + 35
+        while time.monotonic() < deadline:
+            if "mRotation=ROTATION_90" in adb("shell", "dumpsys", "window", "displays") or (
+                "SurfaceOrientation: 1" in adb("shell", "dumpsys", "input")
+            ):
+                break
+            time.sleep(1)
+        else:
+            raise AssertionError("Could not verify landscape orientation")
+        snapshot = nodes()
+        draft_visible = any(n.get("class") == "android.widget.EditText" and n.get("text") == "Test Zulu-ROT" for n in snapshot)
+        print("OBSERVED: unsaved copy editor draft visible after landscape rotation =", draft_visible, flush=True)
+        assert adb("shell", "run-as", PACKAGE, "cat", PREFS) == original, "Rotation changed saved original"
+        print("PASS: copy editor rotation preserved stored plan; draft result is diagnostic only", flush=True)
+    finally:
+        adb("shell", "wm", "user-rotation", "lock", "0")
+        adb("shell", "am", "force-stop", PACKAGE)
+
+
 if __name__ == "__main__":
-    main()
+    if "--copy-rotation-diagnostic" in sys.argv:
+        diagnose_copy_editor_rotation()
+    else:
+        main()

@@ -2049,6 +2049,27 @@ class MainActivity : ComponentActivity() {
         dialog.show()
     }
 
+    /** Read-only inspection: a step can be read independently without preparing a session. */
+    private fun showPlanSteps(plan: LocalScenario) {
+        val choices = plan.steps.mapIndexed { index, step -> "${index + 1}. ${step.title}" }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.plan_steps_title)
+            .setItems(choices.toTypedArray()) { _, index -> showPlanStep(plan, index) }
+            .setNegativeButton(R.string.plan_steps_close, null)
+            .show()
+    }
+
+    private fun showPlanStep(plan: LocalScenario, index: Int) {
+        val step = plan.steps[index]
+        val detail = stepParameterSummary(index + 1, step.action, plan.dataAmounts[step.id])
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.plan_step_title, index + 1, plan.steps.size))
+            .setMessage("${step.title}\n\n$detail\n\n${getString(R.string.plan_step_read_only)}")
+            .setPositiveButton(R.string.plan_step_back) { _, _ -> showPlanSteps(plan) }
+            .setOnCancelListener { showPlanSteps(plan) }
+            .show()
+    }
+
     private fun showScenarioPlans() {
         val items = scenarioPlans.list()
         if (items.isEmpty()) {
@@ -2062,13 +2083,16 @@ class MainActivity : ComponentActivity() {
             .setItems(items.map { "${it.name} · ${it.scenario.steps.size} kroków" }.toTypedArray()) { _, index ->
                 val saved = items[index]
                 AlertDialog.Builder(this).setTitle(saved.name)
-                    .setItems(arrayOf("Pokaż i przygotuj sesję", "Usuń plan", "Edytuj parametry kopii")) { _, choice ->
+                    .setItems(arrayOf("Pokaż i przygotuj sesję", "Usuń plan", "Edytuj parametry kopii", getString(R.string.plan_steps_title))) { _, choice ->
                         if (choice == 0) {
                             if (repeatPreparationBlocked()) templateTransferMessage("Najpierw zakończ bieżącą sesję lub test.")
                             else runCatching { scenarioPlans.instantiate(saved.id) }.fold({ showPlanPreview(it, saved = true) }) { templateTransferMessage(it.message ?: "Plan jest niedostępny") }
                         } else if (choice == 2) {
                             if (repeatPreparationBlocked()) templateTransferMessage("Najpierw zakończ bieżącą sesję lub test.")
                             else runCatching { scenarioPlans.instantiate(saved.id) }.fold({ showCopyParameterEditor(it) }) { templateTransferMessage(it.message ?: "Plan jest niedostępny") }
+                        } else if (choice == 3) {
+                            runCatching { scenarioPlans.instantiate(saved.id) }
+                                .fold({ showPlanSteps(it) }) { templateTransferMessage(it.message ?: "Plan jest niedostępny") }
                         } else AlertDialog.Builder(this).setTitle("Usunąć plan ${saved.name}?")
                             .setMessage("Historia wykonanych sesji pozostanie zachowana.")
                             .setPositiveButton("Usuń") { _, _ -> templateTransferMessage(if (scenarioPlans.delete(saved.id)) "Plan usunięty" else "Nie udało się usunąć planu") }
