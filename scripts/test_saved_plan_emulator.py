@@ -223,7 +223,7 @@ def main():
     print("PASS: the correct SMS form opens with preset recipient and editable text without sending", flush=True)
 
 
-def diagnose_copy_editor_rotation():
+def verify_copy_editor_rotation():
     assert adb("shell", "getprop", "ro.kernel.qemu").strip() == "1"
     assert "Success" in adb("install", "app/build/outputs/apk/debug/app-debug.apk")
     adb("shell", "wm", "user-rotation", "lock", "0")
@@ -257,11 +257,21 @@ def diagnose_copy_editor_rotation():
             time.sleep(1)
         else:
             raise AssertionError("Could not verify landscape orientation")
-        snapshot = nodes()
-        draft_visible = any(n.get("class") == "android.widget.EditText" and n.get("text") == "Test Zulu-ROT" for n in snapshot)
-        print("OBSERVED: unsaved copy editor draft visible after landscape rotation =", draft_visible, flush=True)
+        find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == "Test Zulu-ROT",
+             "restored unsaved SMS draft in landscape", scroll=True)
         assert adb("shell", "run-as", PACKAGE, "cat", PREFS) == original, "Rotation changed saved original"
-        print("PASS: copy editor rotation preserved stored plan; draft result is diagnostic only", flush=True)
+        tap(label("Zastosuj w kopii", scroll=True))
+        tap(find(lambda n: TITLES[0] in n.get("text", "") and "Krok 1" in n.get("text", ""),
+                 "editable step after applying draft", scroll=True))
+        find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == "Test Zulu-ROT",
+             "applied copy draft", scroll=True)
+        adb("shell", "wm", "user-rotation", "lock", "0")
+        find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == "Test Zulu-ROT",
+             "restored draft in portrait", scroll=True)
+        tap(label("Wróć bez zmiany", scroll=True))
+        tap(label("Anuluj", scroll=True))
+        assert adb("shell", "run-as", PACKAGE, "cat", PREFS) == original, "Cancel changed saved original"
+        print("PASS: unsaved copy draft survives both rotations; applying and cancelling leave original unchanged", flush=True)
     finally:
         adb("shell", "wm", "user-rotation", "lock", "0")
         adb("shell", "am", "force-stop", PACKAGE)
@@ -269,6 +279,6 @@ def diagnose_copy_editor_rotation():
 
 if __name__ == "__main__":
     if "--copy-rotation-diagnostic" in sys.argv:
-        diagnose_copy_editor_rotation()
+        verify_copy_editor_rotation()
     else:
         main()

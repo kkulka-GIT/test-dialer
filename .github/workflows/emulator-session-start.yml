@@ -2,7 +2,7 @@ name: Test Dialer combined emulator checks
 
 on:
   push:
-    branches: [main, release/main-candidate-20261214, test/combined-session-rotation, ux/scenario-step-list, test/scenario-step-list-large-font]
+    branches: [main, ux/copy-draft-rotation-20261231, release/main-candidate-20261214, test/combined-session-rotation, ux/scenario-step-list, test/scenario-step-list-large-font]
   workflow_dispatch:
 
 permissions:
@@ -189,6 +189,12 @@ jobs:
           adb -s emulator-5554 shell settings get system font_scale | tr -d '\r' | grep -Fx 1.5
           adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
           TEST_DIALER_LARGE_FONT=1 python3 scripts/test_saved_plan_emulator.py
+      - name: Verify unsaved copy draft after rotation
+        if: github.ref_name == 'ux/copy-draft-rotation-20261231'
+        shell: bash
+        run: |
+          adb -s emulator-5554 shell pm clear com.example.testdialer.dev | grep -Fx Success
+          python3 scripts/test_saved_plan_emulator.py --copy-rotation-diagnostic
       - name: Save synthetic test diagnostics
         if: always()
         shell: bash

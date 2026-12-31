@@ -94,6 +94,18 @@ private class NoteEditText(context: android.content.Context) : EditText(context)
     }
 }
 
+/** In-memory only: retained across configuration changes, never written to the plan store. */
+class CopyEditorViewModel : androidx.lifecycle.ViewModel() {
+    data class State(
+        val draft: LocalScenario,
+        val stepIndex: Int? = null,
+        val target: String = "",
+        val message: String = "",
+        val amount: String = "",
+    )
+    var state: State? = null
+}
+
 class MainActivity : ComponentActivity() {
     private val speech by lazy { com.example.testdialer.accessibility.SpeechAnnouncements(applicationContext).apply {
         onUnavailable = { if (!isDestroyed && !isFinishing && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) Toast.makeText(this@MainActivity, "Polski głos TTS jest niedostępny. Sprawdź ustawienia syntezy mowy telefonu.", Toast.LENGTH_LONG).show() }
@@ -171,6 +183,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var templateBackupViewModel: com.example.testdialer.backup.TemplateBackupViewModel
     private lateinit var reportExportViewModel: com.example.testdialer.report.ReportExportViewModel
     private lateinit var runComparisonViewModel: com.example.testdialer.report.RunComparisonViewModel
+    private lateinit var copyEditorViewModel: CopyEditorViewModel
     private lateinit var sessionRepeatViewModel: com.example.testdialer.active.SessionRepeatViewModel
     private lateinit var templateSaveViewModel: TemplateSaveViewModel
     private var runNoteDialog: AlertDialog? = null
@@ -295,6 +308,7 @@ class MainActivity : ComponentActivity() {
         templateBackupViewModel = ViewModelProvider(this)[com.example.testdialer.backup.TemplateBackupViewModel::class.java]
         reportExportViewModel = ViewModelProvider(this)[com.example.testdialer.report.ReportExportViewModel::class.java]
         runComparisonViewModel = ViewModelProvider(this)[com.example.testdialer.report.RunComparisonViewModel::class.java]
+        copyEditorViewModel = ViewModelProvider(this)[CopyEditorViewModel::class.java]
         sessionRepeatViewModel = ViewModelProvider(this)[com.example.testdialer.active.SessionRepeatViewModel::class.java]
         templateSaveViewModel = ViewModelProvider(
             this,
@@ -531,6 +545,15 @@ class MainActivity : ComponentActivity() {
         registerViewModel.load()
 
         showSection(currentSection)
+        // The ViewModel survives configuration changes, not process death.
+        if (savedInstanceState != null) {
+            copyEditorViewModel.state?.let { state ->
+                val index = state.stepIndex
+                if (index == null) showCopyParameterEditor(state.draft)
+                else if (index in state.draft.steps.indices) editCopyStep(state.draft, index, restore = true)
+                else copyEditorViewModel.state = null
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -1967,19 +1990,36 @@ class MainActivity : ComponentActivity() {
 
     /** This screen only edits a detached draft. No session or stored plan changes until Save. */
     private fun showCopyParameterEditor(draft: LocalScenario) {
+        copyEditorViewModel.state = CopyEditorViewModel.State(draft)
         val choices = draft.steps.mapIndexed { index, step ->
             "${index + 1}. ${step.title}\n${stepParameterSummary(index + 1, step.action, draft.dataAmounts[step.id])}"
         }
         AlertDialog.Builder(this)
             .setTitle("Edytuj parametry kopii")
             .setItems(choices.toTypedArray()) { _, index -> editCopyStep(draft, index) }
-            .setPositiveButton("Zapisz kopię planu") { _, _ -> saveScenarioPlan(draft, copy = true) }
-            .setNegativeButton("Anuluj", null)
+            .setPositiveButton("Zapisz kopię planu") { _, _ ->
+                copyEditorViewModel.state = null
+                saveScenarioPlan(draft, copy = true)
+            }
+            .setNegativeButton("Anuluj") { _, _ -> copyEditorViewModel.state = null }
+            .setOnCancelListener { copyEditorViewModel.state = null }
             .show()
     }
 
-    private fun editCopyStep(draft: LocalScenario, index: Int) {
+    private fun editCopyStep(draft: LocalScenario, index: Int, restore: Boolean = false) {
         val step = draft.steps[index]
+        val action = step.action
+        val state = if (restore) requireNotNull(copyEditorViewModel.state) else CopyEditorViewModel.State(
+            draft, index,
+            target = when (action) {
+                is TestAction.Voice -> action.destination
+                is TestAction.Sms -> action.destination
+                is TestAction.Data -> action.target
+            },
+            message = (action as? TestAction.Sms)?.message.orEmpty(),
+            amount = draft.dataAmounts[step.id]?.toString().orEmpty(),
+        )
+        copyEditorViewModel.state = state
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dimen(16), dimen(8), dimen(16), dimen(12))
@@ -1995,19 +2035,31 @@ class MainActivity : ComponentActivity() {
                 panel.addView(this)
             }
 
-        val action = step.action
         val target = when (action) {
-            is TestAction.Voice -> field("Numer telefonu", action.destination, InputType.TYPE_CLASS_PHONE, 500)
-            is TestAction.Sms -> field("Odbiorca SMS", action.destination, InputType.TYPE_CLASS_PHONE, 500)
-            is TestAction.Data -> field("Adres danych", action.target, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, 2000)
+            is TestAction.Voice -> field("Numer telefonu", state.target, InputType.TYPE_CLASS_PHONE, 500)
+            is TestAction.Sms -> field("Odbiorca SMS", state.target, InputType.TYPE_CLASS_PHONE, 500)
+            is TestAction.Data -> field("Adres danych", state.target, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, 2000)
         }
         val message = (action as? TestAction.Sms)?.let {
-            field("Treść SMS", it.message.orEmpty(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, 10000)
+            field("Treść SMS", state.message, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, 10000)
         }
         val amount = if (action is TestAction.Data) {
             panel.addView(createBodyText("Limit danych w bajtach (1–1 000 000 000). Puste pole: ustaw w formularzu testu."))
-            field("Limit danych (B)", draft.dataAmounts[step.id]?.toString().orEmpty(), InputType.TYPE_CLASS_NUMBER, 10)
+            field("Limit danych (B)", state.amount, InputType.TYPE_CLASS_NUMBER, 10)
         } else null
+        fun track(input: EditText, update: (CopyEditorViewModel.State, String) -> CopyEditorViewModel.State) {
+            input.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    val current = copyEditorViewModel.state ?: return
+                    if (current.stepIndex == index) copyEditorViewModel.state = update(current, s?.toString().orEmpty())
+                }
+            })
+        }
+        track(target) { current, value -> current.copy(target = value) }
+        message?.let { track(it) { current, value -> current.copy(message = value) } }
+        amount?.let { track(it) { current, value -> current.copy(amount = value) } }
         val dialog = AlertDialog.Builder(this)
             .setTitle("Krok ${index + 1} · ${step.title}")
             .setView(ScrollView(this).apply { addView(panel) })
