@@ -317,6 +317,7 @@
     <string name="plan_step_title">Krok %1$d z %2$d</string>
     <string name="plan_step_read_only">Tylko podgląd. Nie uruchamia testu ani nie zmienia planu.</string>
     <string name="plan_step_back">Wróć do listy kroków</string>
+    <string name="plan_step_next">Następny krok</string>
     <string name="plan_save_title">Zapisz plan sesji</string>
     <string name="plan_save_copy">Zapisz kopię planu</string>
     <string name="plan_saved_description">%1$s\n\n%2$s\n\nKażdy test uruchomisz osobno. Zapisanie kopii nie zmienia oryginału.</string>
