@@ -69,6 +69,16 @@ def verify_individual_preview():
     tap(label("Zapisane plany sesji"))
     tap(label(f"{NAME} · 3 kroków"))
     tap(label("Podgląd pojedynczych kroków", scroll=True))
+    # Navigate directly through the read-only preview; never prepare or execute a plan.
+    tap(label(f"1. {TITLES[0]}", scroll=True))
+    label("Krok 1 z 3")
+    tap(label("Następny krok", scroll=True))
+    label("Krok 2 z 3")
+    tap(label("Następny krok", scroll=True))
+    label("Krok 3 z 3")
+    assert not any(n.get("text") == "Następny krok" for n in nodes())
+    tap(label("Wróć do listy kroków", scroll=True))
+    label("Podgląd pojedynczych kroków")
     for i, (title, detail) in enumerate(zip(TITLES, DETAILS), 1):
         tap(label(f"{i}. {title}", scroll=True))
         label(f"Krok {i} z 3")
