@@ -2062,12 +2062,15 @@ class MainActivity : ComponentActivity() {
     private fun showPlanStep(plan: LocalScenario, index: Int) {
         val step = plan.steps[index]
         val detail = stepParameterSummary(index + 1, step.action, plan.dataAmounts[step.id])
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(getString(R.string.plan_step_title, index + 1, plan.steps.size))
             .setMessage("${step.title}\n\n$detail\n\n${getString(R.string.plan_step_read_only)}")
-            .setPositiveButton(R.string.plan_step_back) { _, _ -> showPlanSteps(plan) }
+            .setNegativeButton(R.string.plan_step_back) { _, _ -> showPlanSteps(plan) }
             .setOnCancelListener { showPlanSteps(plan) }
-            .show()
+        if (index < plan.steps.lastIndex) {
+            dialog.setPositiveButton(R.string.plan_step_next) { _, _ -> showPlanStep(plan, index + 1) }
+        }
+        dialog.show()
     }
 
     private fun showScenarioPlans() {
